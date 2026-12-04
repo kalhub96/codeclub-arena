@@ -45,6 +45,8 @@ const icon = (name, size = 22) => {
 
 // ---------- state ----------
 const S = {
+  ev: null, // event screen data (from /event)
+  evInput: '',
   me: null,
   tab: 'home',
   view: 'tab', // tab | question | result
@@ -110,6 +112,7 @@ const haptic = (kind) => {
   } catch { /* optional */ }
 };
 const toast = (msg) => {
+  document.querySelectorAll('.toast').forEach((x) => x.remove()); // one message at a time
   const t = h('div', { class: 'toast', role: 'status' }, msg);
   document.body.append(t);
   setTimeout(() => t.remove(), 2200);
@@ -153,6 +156,7 @@ function homeScreen() {
       h('div', { class: 'avatar' }, m.name.trim().charAt(0).toUpperCase()),
       h('div', { class: 'who' }, h('h1', null, m.name), h('p', { class: 'muted' }, 'Batch ' + m.batchYear)),
       h('div', { class: 'streak', title: 'Daily streak' }, icon('flame', 16), m.streak ? `${m.streak} day${m.streak === 1 ? '' : 's'}` : 'No streak yet')),
+    eventCard(),
     h('section', { class: 'plate', 'aria-label': 'Your badge' },
       h('div', null, h('div', { class: 'plate-tier' }, m.badge), h('div', { class: 'plate-level' }, 'Level ' + m.level)),
       h('div', { class: 'plate-xp' }, h('strong', null, m.xp.toLocaleString()), h('span', null, 'XP')),
@@ -284,11 +288,97 @@ function overlayEl() {
     h('button', { class: 'btn primary', onclick: () => { S.overlay = false; render(); } }, 'Keep going'));
 }
 
+// ---------- event game (hidden person) ----------
+function eventCard() {
+  const e = S.me.event;
+  if (!e || (e.status === 'live' && !e.joined)) return null;
+  const line = e.status === 'open'
+    ? (e.joined ? "You're in. Waiting for the admin to start." : 'A hidden person is waiting. Tap to join.')
+    : (e.finished ? 'You found them. See who it is.' : 'It is live. Solve your puzzle to find your person.');
+  return h('button', { class: 'card tap evcard', onclick: openEvent },
+    h('div', { class: 'card-head' }, h('h3', { class: 'sub' }, '🎯 ' + e.name), h('span', { class: 'tag' }, e.status === 'open' ? 'Open' : 'Live')),
+    h('p', { class: 'muted' }, line));
+}
+
+function promptNode(blocks) {
+  const wrap = h('div', { class: 'evprompt' });
+  let p = null;
+  for (const b of blocks) {
+    if (b.t === 'pre') { p = null; wrap.append(h('pre', { class: 'code' }, h('code', null, b.v))); continue; }
+    const fresh = p === null;
+    if (fresh) { p = h('p', { class: 'ptext' }); wrap.append(p); }
+    if (b.t === 'code') p.append(h('code', { class: 'ic' }, b.v));
+    else if (b.t === 'b') p.append(h('b', null, b.v));
+    else p.append(document.createTextNode(fresh ? b.v.replace(/^\n+/, '') : b.v));
+  }
+  return wrap;
+}
+
+function eventScreen() {
+  const v = S.ev;
+  if (!v) return h('main', { class: 'screen' }, h('div', { class: 'skel' }), h('div', { class: 'skel' }));
+  if (v.none) {
+    return h('main', { class: 'screen' }, h('div', { class: 'empty' },
+      h('h2', { class: 'title' }, 'No event right now'),
+      h('p', null, 'Watch the club announcements. When an event opens, it shows up on your home screen.'),
+      h('button', { class: 'btn primary', onclick: () => go('home') }, 'Back to home')));
+  }
+  const head = [h('h2', { class: 'title' }, '🎯 ' + v.event.name),
+    v.event.meetNote ? h('p', { class: 'muted' }, '📍 ' + v.event.meetNote) : null];
+
+  if (v.state === 'join') {
+    return h('main', { class: 'screen' }, head,
+      h('section', { class: 'card' },
+        h('h3', { class: 'sub' }, 'Find your hidden person'),
+        h('p', null, 'Someone from the club is waiting for you. Solve 3 puzzles for your course to learn who it is, then go and meet them.'),
+        h('div', { class: 'note' }, h('b', null, 'Good to know'),
+          h('span', null, 'You are only paired with someone of your own gender. If you join, the person who solves their puzzle sees your name and batch.')),
+        h('button', { class: 'btn primary block', disabled: S.busy, onclick: joinEventNow }, 'Join the event')));
+  }
+  if (v.state === 'waiting') {
+    return h('main', { class: 'screen' }, head,
+      h('div', { class: 'empty' }, h('h3', { class: 'sub' }, "You're in"),
+        h('p', null, 'Wait for the admin to start the event. Then open this screen again and your first puzzle is ready.'),
+        h('button', { class: 'btn ghost', onclick: loadEvent }, 'Check if it started')));
+  }
+  if (v.state === 'closed') {
+    return h('main', { class: 'screen' }, head,
+      h('div', { class: 'empty' }, h('h3', { class: 'sub' }, 'This event already started'), h('p', null, 'Joining is closed. Next time!')));
+  }
+  if (v.state === 'no_partner') {
+    return h('main', { class: 'screen' }, head,
+      h('div', { class: 'empty' }, h('h3', { class: 'sub' }, 'No partner this time'),
+        h('p', null, 'Nobody else of your group joined, so there is no hidden person for you.')));
+  }
+  if (v.state === 'done') {
+    const r = v.reveal;
+    return h('main', { class: 'screen flow' }, head,
+      h('section', { class: 'plate reveal' },
+        h('div', { class: 'plate-level' }, 'You cracked it'),
+        r ? h('div', { class: 'reveal-name' }, r.name) : h('div', { class: 'reveal-name' }, 'Ask an admin'),
+        r ? h('div', { class: 'plate-next' }, 'Batch ' + r.batchYear + ' E.C.') : h('div', { class: 'plate-next' }, 'That person is no longer available.')),
+      h('p', null, 'Go and find them. Say hi! 👋'));
+  }
+  // play
+  return h('main', { class: 'screen flow' }, head,
+    h('div', { class: 'evsteps', role: 'img', 'aria-label': `Stage ${v.stage} of ${v.total}` },
+      Array.from({ length: v.total }, (_, i) => h('b', { class: i < v.stage ? 'on' : '' }))),
+    h('section', { class: 'card' },
+      h('h3', { class: 'sub' }, `Stage ${v.stage} of ${v.total} · ${v.title}`),
+      promptNode(v.blocks)),
+    h('div', { class: 'actionbar' },
+      h('input', { class: 'input', type: 'text', value: S.evInput, placeholder: 'Type your answer', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', enterkeyhint: 'send', 'aria-label': 'Your answer',
+        oninput: (e) => { S.evInput = e.target.value; },
+        onkeydown: (e) => { if (e.key === 'Enter') sendEventAnswer(); } }),
+      h('button', { class: 'btn primary', disabled: S.busy, onclick: sendEventAnswer }, 'Check answer')));
+}
+
 function playScreen() {
   const m = S.me;
   return h('main', { class: 'screen' },
     h('h2', { class: 'title' }, 'Play'),
     h('div', { class: 'list' },
+      eventCard(),
       h('div', { class: 'lockcard', 'data-tier': 'Bronze' },
         h('div', { class: 'grow' }, h('strong', null, 'Solo quiz'), h('span', { class: 'small muted' }, 'Answer questions at your own pace.')),
         h('button', { class: 'btn primary small', onclick: () => (m.active ? startQuestion() : go('learn')) }, 'Start')),
@@ -526,6 +616,45 @@ async function submitAnswer() {
   S.busy = false; render();
 }
 
+async function openEvent() {
+  S.view = 'event'; S.ev = null; S.evInput = '';
+  haptic(); window.scrollTo(0, 0); render();
+  await loadEvent();
+}
+async function loadEvent() {
+  try { const r = await api('/event'); S.ev = r.view || { none: true }; }
+  catch (e) { toast(msgFor(e)); S.ev = { none: true }; }
+  render();
+}
+async function joinEventNow() {
+  if (S.busy) return;
+  S.busy = true; render();
+  try {
+    const r = await api('/event/join', {});
+    if (r.result === 'no_context') { S.busy = false; toast('Choose a language first, then join.'); S.view = 'tab'; return go('learn'); }
+    if (r.result === 'joined') { haptic('ok'); toast("You're in!"); }
+    else if (r.result === 'closed') toast('Joining is closed.');
+    S.ev = r.view || { none: true };
+    refreshMe();
+  } catch (e) { toast(msgFor(e)); }
+  S.busy = false; render();
+}
+async function sendEventAnswer() {
+  const text = S.evInput.trim();
+  if (!text || S.busy) return;
+  S.busy = true; render();
+  try {
+    const r = await api('/event/answer', { answer: text });
+    if (r.view) S.ev = r.view;
+    if (r.result === 'wrong') { haptic('error'); toast('Not yet. Read it again and try once more.'); }
+    else if (r.result === 'slow') toast('Slow down a little, then try again.');
+    else if (r.result === 'next') { haptic('ok'); toast('Correct! Next stage.'); S.evInput = ''; window.scrollTo(0, 0); }
+    else if (r.result === 'done') { haptic('ok'); S.evInput = ''; window.scrollTo(0, 0); refreshMe(); }
+    else if (!r.view) S.ev = { none: true };
+  } catch (e) { toast(msgFor(e)); }
+  S.busy = false; render();
+}
+
 async function savePrivacy(key) {
   const p = { ...S.me.privacy, [key]: !S.me.privacy[key] };
   S.me.privacy = p; render();
@@ -538,12 +667,13 @@ const TABS = [['home', 'Home', 'home'], ['learn', 'Learn', 'learn'], ['play', 'P
 function render() {
   if (S.gate) { root.replaceChildren(gateScreen(S.gate[0], S.gate[1])); return; }
   if (!S.me) { root.replaceChildren(h('main', { class: 'screen' }, h('div', { class: 'skel' }), h('div', { class: 'skel' }))); return; }
-  document.documentElement.dataset.tier = S.view === 'tab' || !S.result ? S.me.badge : S.result.badge;
+  document.documentElement.dataset.tier = S.view === 'result' && S.result ? S.result.badge : S.me.badge;
   root.setAttribute('data-tier', document.documentElement.dataset.tier);
 
   let screen;
   if (S.view === 'question') screen = questionScreen();
   else if (S.view === 'result') screen = resultScreen();
+  else if (S.view === 'event') screen = eventScreen();
   else screen = { home: homeScreen, learn: learnScreen, play: playScreen, ranks: ranksScreen, profile: profileScreen }[S.tab]();
 
   const kids = [screen];

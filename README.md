@@ -209,17 +209,15 @@ No `PUBLIC_URL` → long polling (the sign-up Mini App then cannot open; Telegra
 
 ## Event game (hidden person)
 Admin flow (admins only):
-1. `/newevent Friday Code Hunt` creates the event and it is **live immediately**. `/eventnote Cafeteria, 4:00 PM` sets where and when to meet.
-2. `/eventannounce` sends the invite (with a **Join and play now** button) to every active student. Students can also tap **🎯 Event game** in the menu or send `/event`. They must have chosen a course with /context.
-3. `/eventstats` shows counts per gender (joined, paired, waiting for a partner, finished). `/endevent` finishes it. (`/startevent` only exists for old two-step events.)
+1. `/newevent Friday Code Hunt` opens the event. `/eventnote Cafeteria, 4:00 PM` sets where and when to meet.
+2. Tell the club to send `/event` to the bot and tap **Join** (they must have chosen a course with /context).
+3. `/eventstats` shows counts per gender. `/startevent` pairs everyone and closes joining. `/endevent` finishes it.
 
 How it works:
-- **Live:** there is no waiting room. Tapping Join starts the game on the spot.
-- **Gender rule:** the hidden person is always picked among players of the SAME gender (the lookup goes through `visiblePeers`; the reveal checks it again; the fastest-solvers board uses `visibleGroup`). The first player of a gender waits; they get the next same-gender joiner as their person and, if they already finished, are messaged the reveal at once.
-- **Pairing while live:** a new player looks for the same-gender player that the fewest people look for so far (random on ties), under a Postgres advisory lock so simultaneous joins are safe.
-- **Puzzles follow the course:** Cyber = decrypt the keys (Caesar, Base64, Vigenère); Full Stack = predict the JavaScript output; AI = sequence, tiny linear model, accuracy. Three stages, unlimited tries (2 second pause between tries).
-- **In-chat game UI:** progress bar, wrong-try counter, 💡 Hint button (free but counted), 🔄 show puzzle again, 🏆 board of the fastest solvers in your own gender, and a finish screen with time, wrong tries and hints.
+- **Gender rule:** pairing runs separately inside each gender (a ring: everyone is someone's target exactly once). Nobody is ever paired across genders; the reveal checks it again. A person alone in their gender gets no partner.
+- **Puzzles follow the course:** Cyber = Caesar, Base64, Vigenère decryption; Full Stack = predict the JavaScript output; AI = sequence, tiny linear model, accuracy. Three stages, unlimited tries (2 second pause between tries).
 - Finishing stage 3 reveals the target's name and batch plus the meet-up note. The target gets a message that someone is looking for them (never who).
 - Joining is consent: the join screen says the solver will see the player's name and batch.
-- Game state (stage, tries, hints) lives in the database (inside the existing `puzzles` JSON), so it works on Vercel. **No new migration is needed.**
-- After deploying, run `setup-telegram` once so the updated `/event` command text is published. Users get the new 🎯 Event game button the next time the bot sends them the main menu (e.g. /start).
+- **In the Mini App too:** an event banner shows on Home and Play; tap it to join, solve the three stages and see the reveal. The bot and the app share the same progress, so a student can start in one and finish in the other.
+- Answer state is stored in the database, so it works on Vercel.
+- After deploying, run the migration against your database once: `node --env-file=.env --import tsx src/db/migrate.ts`, then `setup-telegram` to publish the new `/event` command.

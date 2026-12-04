@@ -162,16 +162,7 @@ export const friendships = pgTable(
   (t) => [uniqueIndex('friend_pair_uq').on(t.requesterId, t.addresseeId), index('friend_addressee_idx').on(t.addresseeId, t.status)],
 );
 
-export type EventPuzzle = {
-  stage: number;
-  title: string;
-  prompt: string;
-  answer: string;
-  hint?: string;
-  /** Wrong tries and hints used on this stage (kept inside the puzzles JSON, so no migration is needed). */
-  tries?: number;
-  hinted?: boolean;
-};
+export type EventPuzzle = { stage: number; title: string; prompt: string; answer: string };
 
 /** A club event: students join, get paired with a hidden same-gender person, solve puzzles to reveal them. */
 export const events = pgTable('events', {

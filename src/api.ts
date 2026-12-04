@@ -23,6 +23,7 @@ import {
   suggestions,
   type Notify,
 } from './services/friends.js';
+import { currentEvent, eventBrief, eventView, foundText, join as joinEvent, revealTarget, submitAnswer as submitEventAnswer } from './services/events.js';
 import { cooldown, seededShuffle } from './util.js';
 
 declare module 'fastify' {
@@ -59,6 +60,7 @@ async function mePayload(s: Student) {
     next: xpToNextBadge(s.xp),
     streak: s.streak,
     incomingFriends: await incomingCount(s),
+    event: await eventBrief(s),
     privacy: { showName: s.privacyShowName, allowDm: s.privacyAllowDm },
     active,
     languages: langs.map((l) => ({ name: l.name, xp: l.xp, badge: badgeForXp(l.xp), level: levelForXp(l.xp) })),
@@ -275,6 +277,31 @@ export async function registerApi(app: FastifyInstance, notify: Notify) {
         const body = z.object({ friendshipId: z.number().int() }).safeParse(req.body);
         if (!body.success) return bad(reply);
         return { ok: await removeFriend(req.student!, body.data.friendshipId) };
+      });
+
+      // ---------- Event game (hidden person) ----------
+      api.get('/event', async (req) => ({ view: await eventView(req.student!, { openWindow: true }) }));
+
+      api.post('/event/join', async (req) => {
+        const s = req.student!;
+        const e = await currentEvent();
+        if (!e) return { result: 'closed', view: null };
+        const result = await joinEvent(s, e);
+        return { result, view: await eventView(s) };
+      });
+
+      api.post('/event/answer', async (req, reply) => {
+        const body = z.object({ answer: z.string().trim().min(1).max(120) }).safeParse(req.body);
+        if (!body.success) return bad(reply);
+        const s = req.student!;
+        const r = await submitEventAnswer(s, body.data.answer, { open: true });
+        if (r.kind === 'done') {
+          // Tell the hidden person that someone is looking for them (never who).
+          const e = await currentEvent();
+          const t = await revealTarget(s, r.player);
+          if (e && t) notify(t.telegramId, foundText(e));
+        }
+        return { result: r.kind, view: await eventView(s, { openWindow: true }) };
       });
 
       api.post('/privacy', async (req, reply) => {

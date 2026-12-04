@@ -214,3 +214,16 @@ details p { margin-top: 8px; color: var(--muted); font-size: 15px; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .plate::after { display: none; }
 }
+
+/* ---- event game ---- */
+.evcard .tag { font-size: 12px; }
+.evprompt { display: grid; gap: 10px; }
+.ptext { margin: 0; white-space: pre-wrap; line-height: 1.55; overflow-wrap: anywhere; }
+code.ic { font-family: var(--mono); background: var(--wash); padding: 2px 7px; border-radius: 8px; overflow-wrap: anywhere; word-break: break-all; }
+.evsteps { display: flex; gap: 6px; }
+.evsteps b { flex: 1; height: 6px; border-radius: 3px; background: var(--line); }
+.evsteps b.on { background: var(--metal); }
+.input { width: 100%; min-height: 50px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-family: var(--mono); }
+.input:focus-visible { outline: 2px solid var(--metal); outline-offset: 1px; }
+.reveal { grid-template-columns: 1fr; text-align: center; padding: 28px 20px; }
+.reveal-name { font-size: 30px; font-weight: 800; letter-spacing: -0.01em; overflow-wrap: anywhere; }

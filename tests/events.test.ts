@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { caesar, introFor, isCorrect, pickTarget, puzzlesFor, ring, rng, STAGES, vigenere } from '../src/services/eventPuzzles.js';
+import { caesar, isCorrect, promptBlocks, puzzlesFor, ring, rng, STAGES, vigenere } from '../src/services/eventPuzzles.js';
 
 const strip = (s: string) => s.replace(/<[^>]+>/g, '');
 const run = (code: string) => {
@@ -75,49 +75,15 @@ describe('pairing ring', () => {
   });
 });
 
-describe('hints and intros', () => {
-  it('every puzzle has a hint that does not contain the answer itself', () => {
-    for (const t of ['Cyber', 'Full Stack', 'AI']) {
-      for (let seed = 1; seed <= 100; seed++) {
-        for (const z of puzzlesFor(t, seed)) {
-          expect(z.hint && z.hint.length > 10).toBe(true);
-          expect(z.hint!.toLowerCase().includes(`"${z.answer.toLowerCase()}"`)).toBe(false);
-          expect(z.hint!.toLowerCase().includes(z.answer.toLowerCase()) && z.answer.length > 3).toBe(false);
-        }
-      }
-    }
+describe('prompt blocks (Mini App rendering)', () => {
+  it('splits tags into safe parts and keeps text', () => {
+    const b = promptBlocks('Key <b>CYBER</b> now:\n\n<code>XYZ</code>\n<pre>if (a &lt; b) {}</pre>');
+    expect(b.map((x) => x.t)).toEqual(['text', 'b', 'text', 'code', 'text', 'pre']);
+    expect(b[5]!.v).toBe('if (a < b) {}');
   });
-  it('each course has its own intro', () => {
-    expect(introFor('Cyber')).toContain('Cyber vault');
-    expect(introFor('AI')).toContain('AI lab');
-    expect(introFor('Full Stack')).toContain('Code lock');
-  });
-});
-
-describe('live pairing (pickTarget)', () => {
-  it('returns nothing when the player is alone in their gender', () => {
-    expect(pickTarget([])).toBeUndefined();
-  });
-  it('prefers the player that the fewest people look for', () => {
-    const c = [
-      { studentId: 1, lookedForBy: 2 },
-      { studentId: 2, lookedForBy: 0 },
-      { studentId: 3, lookedForBy: 1 },
-    ];
-    for (let i = 1; i <= 50; i++) expect(pickTarget(c, rng(i))!.studentId).toBe(2);
-  });
-  it('keeps load even when players join one after another', () => {
-    const r = rng(7);
-    const players: { studentId: number; lookedForBy: number; target?: number }[] = [];
-    for (let id = 1; id <= 30; id++) {
-      const t = pickTarget(players, r);
-      const me = { studentId: id, lookedForBy: 0, target: t?.studentId };
-      if (t) t.lookedForBy++;
-      for (const w of players) if (w.target === undefined) { w.target = id; me.lookedForBy++; }
-      players.push(me);
-      expect(me.target).not.toBe(id);
-    }
-    expect(Math.max(...players.map((p) => p.lookedForBy))).toBeLessThanOrEqual(2);
-    expect(players.every((p) => p.target !== undefined || p.studentId === 30)).toBe(true);
+  it('never leaves a tag in the text of any generated puzzle', () => {
+    for (const t of ['Cyber', 'Full Stack', 'AI'])
+      for (let seed = 1; seed <= 60; seed++)
+        for (const p of puzzlesFor(t, seed)) for (const x of promptBlocks(p.prompt)) expect(x.v).not.toMatch(/<\/?(b|code|pre)>/);
   });
 });
