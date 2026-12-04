@@ -206,3 +206,17 @@ No `PUBLIC_URL` → long polling (the sign-up Mini App then cannot open; Telegra
 - Username is shown only to accepted friends whose "allow DM" privacy is on.
 - Limits: 10 pending requests; 14-day cooldown after a decline; mutual requests connect at once.
 - Commands: `/friends`. Test resets: delete from `friendships` before `students`.
+
+## Event game (hidden person)
+Admin flow (admins only):
+1. `/newevent Friday Code Hunt` opens the event. `/eventnote Cafeteria, 4:00 PM` sets where and when to meet.
+2. Tell the club to send `/event` to the bot and tap **Join** (they must have chosen a course with /context).
+3. `/eventstats` shows counts per gender. `/startevent` pairs everyone and closes joining. `/endevent` finishes it.
+
+How it works:
+- **Gender rule:** pairing runs separately inside each gender (a ring: everyone is someone's target exactly once). Nobody is ever paired across genders; the reveal checks it again. A person alone in their gender gets no partner.
+- **Puzzles follow the course:** Cyber = Caesar, Base64, Vigenère decryption; Full Stack = predict the JavaScript output; AI = sequence, tiny linear model, accuracy. Three stages, unlimited tries (2 second pause between tries).
+- Finishing stage 3 reveals the target's name and batch plus the meet-up note. The target gets a message that someone is looking for them (never who).
+- Joining is consent: the join screen says the solver will see the player's name and batch.
+- Answer state is stored in the database, so it works on Vercel.
+- After deploying, run the migration against your database once: `node --env-file=.env --import tsx src/db/migrate.ts`, then `setup-telegram` to publish the new `/event` command.

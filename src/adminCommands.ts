@@ -22,7 +22,7 @@ Send a <b>.json file</b> — add many questions at once
 /stats — students and question pools
 /admins — list admins
 /addadmin <code>id or @username</code> — owners only
-/removeadmin <code>id or @username</code> — owners only`;
+/removeadmin <code>id or @username</code> — owners only\n\n<b>Events (hidden-person game)</b>\n/newevent <code>name</code> — open a new event for joining\n/eventnote <code>text</code> — where and when to meet\n/startevent — pair players and begin\n/eventstats — numbers\n/endevent — finish`;
 
 async function saveFromTemplate(ctx: Ctx, text: string) {
   const parsed = parseTemplate(text);

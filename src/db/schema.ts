@@ -17,6 +17,7 @@ import {
 export const genderEnum = pgEnum('gender', ['male', 'female']);
 export const studentStatusEnum = pgEnum('student_status', ['pending', 'active', 'banned']);
 export const friendStatusEnum = pgEnum('friend_status', ['pending', 'accepted', 'declined']);
+export const eventStatusEnum = pgEnum('event_status', ['open', 'live', 'ended']);
 export const questionStatusEnum = pgEnum('question_status', ['draft', 'pending_review', 'approved', 'retired']);
 
 export const tracks = pgTable('tracks', {
@@ -159,6 +160,43 @@ export const friendships = pgTable(
     respondedAt: timestamp('responded_at', { withTimezone: true }),
   },
   (t) => [uniqueIndex('friend_pair_uq').on(t.requesterId, t.addresseeId), index('friend_addressee_idx').on(t.addresseeId, t.status)],
+);
+
+export type EventPuzzle = { stage: number; title: string; prompt: string; answer: string };
+
+/** A club event: students join, get paired with a hidden same-gender person, solve puzzles to reveal them. */
+export const events = pgTable('events', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  status: eventStatusEnum('status').notNull().default('open'),
+  meetNote: text('meet_note').notNull().default(''),
+  createdBy: bigint('created_by', { mode: 'number' }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+});
+
+export const eventPlayers = pgTable(
+  'event_players',
+  {
+    id: serial('id').primaryKey(),
+    eventId: integer('event_id')
+      .notNull()
+      .references(() => events.id),
+    studentId: integer('student_id')
+      .notNull()
+      .references(() => students.id),
+    trackId: integer('track_id')
+      .notNull()
+      .references(() => tracks.id),
+    targetId: integer('target_id').references(() => students.id),
+    stage: integer('stage').notNull().default(0),
+    puzzles: jsonb('puzzles').$type<EventPuzzle[]>().notNull().default([]),
+    awaitingUntil: timestamp('awaiting_until', { withTimezone: true }),
+    lastTryAt: timestamp('last_try_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('event_player_uq').on(t.eventId, t.studentId), index('event_player_target_idx').on(t.targetId)],
 );
 
 export type Student = typeof students.$inferSelect;
