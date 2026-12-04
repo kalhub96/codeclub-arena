@@ -5,5 +5,6 @@ export const BOT_COMMANDS = [
   { command: 'behind', description: 'Club members behind you' },
   { command: 'leaderboard', description: 'Top students' },
   { command: 'friends', description: 'Your friends and requests' },
+  { command: 'event', description: 'Play the live event game' },
   { command: 'help', description: 'How the game works' },
 ];

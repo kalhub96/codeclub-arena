@@ -7,6 +7,7 @@ export const MENU = {
   progress: '📊 Progress',
   leaderboard: '🏆 Leaderboard',
   behind: '👥 Behind me',
+  event: '🎯 Event game',
   help: '❓ Help',
 } as const;
 
@@ -22,6 +23,8 @@ export const mainMenu = kb
   .text(MENU.leaderboard)
   .row()
   .text(MENU.behind)
+  .text(MENU.event)
+  .row()
   .text(MENU.help)
   .resized()
   .persistent();

@@ -3,6 +3,7 @@ import { Bot, Context, InlineKeyboard, InputFile } from 'grammy';
 import QRCode from 'qrcode';
 import { config } from './config.js';
 import { registerAdmin } from './adminCommands.js';
+import { registerEventAdmin, registerEventAnswers, registerEventPlay } from './eventCommands.js';
 import { isAdmin } from './services/admins.js';
 import { db } from './db/client.js';
 import { languages, questions, studentLanguageProgress as slp, students, tracks, type Student } from './db/schema.js';
@@ -69,6 +70,7 @@ export function createBot() {
 
   // ---------- Admin (works before sign-up) ----------
   registerAdmin(bot);
+  registerEventAdmin(bot);
 
   bot.command('qr', async (ctx) => {
     if (!ctx.from || !(await isAdmin(ctx.from.id))) return;
@@ -356,6 +358,8 @@ export function createBot() {
   });
 
   bot.catch((err) => console.error('Bot error:', err.error));
+  registerEventPlay(bot);
+  registerEventAnswers(bot); // last: plain text is an event answer only if nothing above handled it
   return bot;
 }
 
