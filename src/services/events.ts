@@ -123,7 +123,7 @@ export async function eventStats(event: EventRow) {
 export function puzzleText(event: EventRow, p: PlayerRow): string {
   const z = p.puzzles[p.stage]!;
   return (
-    `<b>${esc(event.name)}</b>\nStage ${p.stage + 1} of ${STAGES} · ${z.title}\n\n${z.prompt}\n\n` +
+    `<b>${esc(event.name)}</b>\nStage ${p.stage + 1} of ${p.puzzles.length} · ${z.title}\n\n${z.prompt}\n\n` +
     `Send your answer as a message. You can try as many times as you like.`
   );
 }
@@ -166,7 +166,7 @@ export async function submitAnswer(me: Student, text: string, opts: { open?: boo
   if (!z || !isCorrect(text, z.answer)) return { kind: 'wrong' };
 
   const stage = p.stage + 1;
-  const done = stage >= STAGES;
+  const done = stage >= p.puzzles.length; // a game can have any number of stages
   const [u] = await db
     .update(eventPlayers)
     .set(done ? { stage, finishedAt: new Date(), awaitingUntil: null } : { stage, awaitingUntil: new Date(now + ANSWER_WINDOW_MS) })
@@ -204,7 +204,7 @@ export async function eventView(me: Student, opts: { openWindow?: boolean } = {}
   }
   if (opts.openWindow) await openAnswerWindow(p.id);
   const z = p.puzzles[p.stage]!;
-  return { ...base, state: 'play', stage: p.stage + 1, title: z.title, blocks: promptBlocks(z.prompt) };
+  return { ...base, total: p.puzzles.length, state: 'play', stage: p.stage + 1, title: z.title, blocks: promptBlocks(z.prompt) };
 }
 
 /** Small summary for the home banner. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { caesar, isCorrect, promptBlocks, puzzlesFor, ring, rng, STAGES, vigenere } from '../src/services/eventPuzzles.js';
+import { caesar, FALLBACK_GAME, GAMES, gameFor, isCorrect, promptBlocks, puzzlesFor, ring, rng, STAGES, vigenere } from '../src/services/eventPuzzles.js';
 
 const strip = (s: string) => s.replace(/<[^>]+>/g, '');
 const run = (code: string) => {
@@ -86,4 +86,38 @@ describe('prompt blocks (Mini App rendering)', () => {
       for (let seed = 1; seed <= 60; seed++)
         for (const p of puzzlesFor(t, seed)) for (const x of promptBlocks(p.prompt)) expect(x.v).not.toMatch(/<\/?(b|code|pre)>/);
   });
+});
+
+describe('game registry (checks EVERY registered game, including ones you add later)', () => {
+  const all = [...GAMES, FALLBACK_GAME];
+  it('ids are unique', () => {
+    expect(new Set(all.map((g) => g.id)).size).toBe(all.length);
+  });
+  it('picks the right game per course', () => {
+    expect(gameFor('Cyber').id).toBe('cyber');
+    expect(gameFor('AI').id).toBe('ai');
+    expect(gameFor('Full Stack').id).toBe('fullstack');
+    expect(gameFor('Something new').id).toBe('fullstack');
+  });
+  for (const g of all) {
+    it(`game "${g.id}" is well formed`, () => {
+      for (let seed = 1; seed <= 100; seed++) {
+        const a = g.build(rng(seed));
+        expect(a).toEqual(g.build(rng(seed))); // repeatable
+        expect(a.length).toBeGreaterThanOrEqual(1);
+        a.forEach((z, i) => {
+          expect(z.stage).toBe(i + 1);
+          expect(z.title.trim()).not.toBe('');
+          expect(z.prompt.trim()).not.toBe('');
+          expect(z.answer.trim()).not.toBe('');
+          // only <b>, <code>, <pre> tags are allowed in prompts
+          expect(z.prompt.replace(/<\/?(b|code|pre)>/g, '')).not.toMatch(/<[a-zA-Z/]/);
+          // the whole prompt must never equal the answer, and the answer is trimmed (players are compared trimmed)
+          expect(z.prompt.trim().toLowerCase()).not.toBe(z.answer.trim().toLowerCase());
+          expect(z.answer).toBe(z.answer.trim());
+          expect(promptBlocks(z.prompt).length).toBeGreaterThan(0);
+        });
+      }
+    });
+  }
 });

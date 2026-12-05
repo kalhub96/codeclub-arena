@@ -332,7 +332,7 @@ function eventScreen() {
     return h('main', { class: 'screen' }, head,
       h('section', { class: 'card' },
         h('h3', { class: 'sub' }, 'Find your hidden person'),
-        h('p', null, 'Someone from the club is waiting for you. Solve 3 puzzles for your course to learn who it is, then go and meet them.'),
+        h('p', null, 'Someone from the club is waiting for you. Solve the puzzles for your course to learn who it is, then go and meet them.'),
         h('div', { class: 'note' }, h('b', null, 'Good to know'),
           h('span', null, 'You are only paired with someone of your own gender. If you join, the person who solves their puzzle sees your name and batch.')),
         h('button', { class: 'btn primary block', disabled: S.busy, onclick: joinEventNow }, 'Join the event')));

@@ -97,7 +97,7 @@ export function registerEventPlay(bot: Bot<Ctx>) {
     if (e.status === 'open') {
       if (p) return ctx.reply(`✅ You are in "${e.name}". Wait for the admin to start it, then send /event again.`);
       return ctx.reply(
-        `🎯 <b>${esc(e.name)}</b>\n\nA hidden person from the club is waiting for you. Solve 3 puzzles for your course to learn who they are, then go and meet them.\n\n` +
+        `🎯 <b>${esc(e.name)}</b>\n\nA hidden person from the club is waiting for you. Solve the puzzles for your course to learn who they are, then go and meet them.\n\n` +
           `You will only be paired with someone of your own gender. If you join, the person who solves their puzzle will see your name and batch.`,
         { ...H, reply_markup: new InlineKeyboard().text('Join the event', `ev:j:${e.id}`) },
       );

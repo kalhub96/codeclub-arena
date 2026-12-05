@@ -11,9 +11,9 @@ export function rng(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-type R = () => number;
-const int = (r: R, lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
-const pick = <T,>(r: R, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
+export type R = () => number;
+export const int = (r: R, lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
+export const pick = <T,>(r: R, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
 
 export const STAGES = 3;
 
@@ -72,7 +72,7 @@ function ai(r: R): EventPuzzle[] {
   ];
 }
 
-function shuffle<T>(r: R, xs: readonly T[]): T[] {
+export function shuffle<T>(r: R, xs: readonly T[]): T[] {
   const a = [...xs];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1));
@@ -81,13 +81,38 @@ function shuffle<T>(r: R, xs: readonly T[]): T[] {
   return a;
 }
 
-/** Three puzzles for the student's track. Unknown tracks fall back to Full Stack. */
-export function puzzlesFor(trackName: string, seed: number): EventPuzzle[] {
-  const r = rng(seed);
+// =====================================================================================
+//  THE GAME REGISTRY.  One entry = one game. To add a game, see docs/ADD-A-GAME.md.
+//  The first entry whose `matches` returns true for the student's course name is used.
+// =====================================================================================
+export type EventGame = {
+  /** Short unique id, e.g. 'cyber'. */
+  id: string;
+  /** Does this game belong to the course with this name? (the name is already lower-case) */
+  matches: (courseNameLower: string) => boolean;
+  /**
+   * Builds ONE player's puzzles. `r` is a seeded random generator, so the same player always gets the same
+   * puzzles. Return 1 or more stages. Players finish when they solve the last one.
+   */
+  build: (r: R) => EventPuzzle[];
+};
+
+export const GAMES: EventGame[] = [
+  { id: 'cyber', matches: (n) => n.includes('cyber'), build: cyber },
+  { id: 'ai', matches: (n) => n === 'ai' || n.includes('ai'), build: ai },
+];
+
+/** Used for any course that has no game of its own. */
+export const FALLBACK_GAME: EventGame = { id: 'fullstack', matches: () => true, build: fullstack };
+
+export const gameFor = (trackName: string): EventGame => {
   const n = trackName.toLowerCase();
-  if (n.includes('cyber')) return cyber(r);
-  if (n === 'ai' || n.includes('ai')) return ai(r);
-  return fullstack(r);
+  return GAMES.find((g) => g.matches(n)) ?? FALLBACK_GAME;
+};
+
+/** The puzzles for the student's course. Unknown courses fall back to Full Stack. */
+export function puzzlesFor(trackName: string, seed: number): EventPuzzle[] {
+  return gameFor(trackName).build(rng(seed));
 }
 
 export const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ').replace(/^["'`]+|["'`]+$/g, '');

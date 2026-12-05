@@ -219,5 +219,6 @@ How it works:
 - Finishing stage 3 reveals the target's name and batch plus the meet-up note. The target gets a message that someone is looking for them (never who).
 - Joining is consent: the join screen says the solver will see the player's name and batch.
 - **In the Mini App too:** an event banner shows on Home and Play; tap it to join, solve the three stages and see the reveal. The bot and the app share the same progress, so a student can start in one and finish in the other.
+- **Adding a game for a new course:** see [docs/ADD-A-GAME.md](docs/ADD-A-GAME.md). One function plus one line in the `GAMES` list; games can have any number of stages.
 - Answer state is stored in the database, so it works on Vercel.
 - After deploying, run the migration against your database once: `node --env-file=.env --import tsx src/db/migrate.ts`, then `setup-telegram` to publish the new `/event` command.
