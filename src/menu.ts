@@ -7,8 +7,8 @@ export const MENU = {
   progress: '📊 Progress',
   leaderboard: '🏆 Leaderboard',
   behind: '👥 Behind me',
-  event: '🎯 Event game',
   help: '❓ Help',
+  event: '🎯 Event game',
 } as const;
 
 /** Persistent button keyboard shown under the chat input. */
@@ -23,8 +23,8 @@ export const mainMenu = kb
   .text(MENU.leaderboard)
   .row()
   .text(MENU.behind)
-  .text(MENU.event)
-  .row()
   .text(MENU.help)
+  .row()
+  .text(MENU.event)
   .resized()
   .persistent();

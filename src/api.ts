@@ -60,7 +60,10 @@ async function mePayload(s: Student) {
     next: xpToNextBadge(s.xp),
     streak: s.streak,
     incomingFriends: await incomingCount(s),
-    event: await eventBrief(s),
+    event: await eventBrief(s).catch((e) => {
+      console.error('event summary failed (is the event migration applied?)', e);
+      return null;
+    }),
     privacy: { showName: s.privacyShowName, allowDm: s.privacyAllowDm },
     active,
     languages: langs.map((l) => ({ name: l.name, xp: l.xp, badge: badgeForXp(l.xp), level: levelForXp(l.xp) })),

@@ -18,6 +18,7 @@ import {
   type EventRow,
   type PlayerRow,
 } from './services/events.js';
+import { MENU } from './menu.js';
 import { esc } from './util.js';
 import type { Student } from './db/schema.js';
 
@@ -110,6 +111,7 @@ export function registerEventPlay(bot: Bot<Ctx>) {
   }
 
   bot.command('event', openEvent);
+  bot.hears(MENU.event, openEvent); // the "🎯 Event game" button under the chat box
 
   bot.callbackQuery(/^ev:j:(\d+)$/, async (ctx) => {
     const me = ctx.student!;

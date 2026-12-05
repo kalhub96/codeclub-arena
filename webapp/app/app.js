@@ -144,8 +144,9 @@ function highlight(code, lang) {
 }
 
 // ---------- screens ----------
-function gateScreen(title, text) {
-  return h('main', { class: 'gate' }, h('h1', null, title), h('p', { class: 'muted' }, text));
+function gateScreen(title, text, retry) {
+  return h('main', { class: 'gate' }, h('h1', null, title), h('p', { class: 'muted' }, text),
+    retry ? h('button', { class: 'btn primary', onclick: () => { S.gate = null; S.me = null; boot(); } }, 'Try again') : null);
 }
 
 function homeScreen() {
@@ -665,7 +666,7 @@ async function savePrivacy(key) {
 const TABS = [['home', 'Home', 'home'], ['learn', 'Learn', 'learn'], ['play', 'Play', 'play'], ['ranks', 'Ranks', 'ranks'], ['profile', 'Profile', 'user']];
 
 function render() {
-  if (S.gate) { root.replaceChildren(gateScreen(S.gate[0], S.gate[1])); return; }
+  if (S.gate) { root.replaceChildren(gateScreen(S.gate[0], S.gate[1], S.gate[2])); return; }
   if (!S.me) { root.replaceChildren(h('main', { class: 'screen' }, h('div', { class: 'skel' }), h('div', { class: 'skel' }))); return; }
   document.documentElement.dataset.tier = S.view === 'result' && S.result ? S.result.badge : S.me.badge;
   root.setAttribute('data-tier', document.documentElement.dataset.tier);
@@ -700,7 +701,7 @@ if (tg) {
 }
 
 // ---------- boot ----------
-(async function boot() {
+async function boot() {
   if (!tg || !tg.initData) {
     S.gate = ['Open this from Telegram', 'This app only works inside the CodeClub Arena bot. Open the bot and tap Open app.'];
     return render();
@@ -714,7 +715,8 @@ if (tg) {
       : e.code === 'pending' ? ['Waiting for approval', 'An admin needs to approve your sign-up. You will get a message in the bot.']
       : e.code === 'banned' ? ['Access removed', 'Contact a club admin if you think this is a mistake.']
       : e.status === 401 ? ['Session expired', 'Close the app and open it again from the bot.']
-      : ['Could not load', 'Check your connection and open the app again.'];
+      : ['Could not load', e.status ? `The server answered with an error (${e.status}). Tell a club admin if it keeps happening.` : 'No connection to the server. Check your internet.', true];
   }
   render();
-})();
+}
+boot();
