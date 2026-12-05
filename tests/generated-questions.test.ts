@@ -5,8 +5,8 @@ import { QuestionItem } from '../src/services/questionTemplate.js';
 const items = JSON.parse(readFileSync(new URL('../data/questions/generated.json', import.meta.url), 'utf8')) as unknown[];
 
 describe('generated question bank', () => {
-  it('has 500+ questions and every one passes the import rules', () => {
-    expect(items.length).toBeGreaterThanOrEqual(500);
+  it('has 800+ questions and every one passes the import rules', () => {
+    expect(items.length).toBeGreaterThanOrEqual(800);
     for (const [i, q] of items.entries()) {
       const r = QuestionItem.safeParse(q);
       expect(r.success, `#${i}`).toBe(true);

@@ -231,9 +231,12 @@ How it works:
 - Everyone a player has found is listed in the Mini App under **Profile, under Friends, "People you can meet"** (with an **Add friend** button) and in the bot with `/meet`. Only same-gender people are ever listed.
 - This needs **migration 0004** (one new column, `event_players.met`). Run `npm run db:migrate` once after deploying.
 
-## Question bank: 600+ extra questions
-`data/questions/generated.json` holds 608 extra questions for all 16 languages (difficulty 1-4).
+## Question bank: 860+ extra questions
+`data/questions/generated.json` (and the same questions in the bot's `/addquestion` text format in `data/questions/generated-questions.txt`) hold 862 extra questions for all 16 languages, difficulty 1-4.
 - Every code question (Python, JavaScript, Node.js, Bash, SQL, NumPy/Pandas, Cryptography, Networking, Python for Security) was answered by **really running the code** (python3, node, bash, sqlite3), so the answer key cannot be wrong; the wrong options are the real outputs of slightly broken copies of the code.
-- The other questions come from reviewed concept tables (HTML, CSS, React, TypeScript, Web Security, ML, DL).
-- **Randomness:** numbers, words, scripts and option order are random from a seed. `npm run questions:generate -- --seed 8` writes a different set (new numbers, new variants); questions are served randomly per student and each student sees the answer options in their own order.
-- Load them: `npm run questions:import` (upserts by `external_id`, safe to re-run). Each seed uses its own ids (`gen7-...`), so different seeds add MORE questions instead of replacing.
+- The other questions come from concept tables (HTML, CSS, React, TypeScript, Web Security, ML, DL) in `tools/gen_tables.py`; add a row there to add questions.
+- **Two ways to load them** (both use the same ids, so using both, or twice, never duplicates):
+  1. On the server: `node --env-file=.env --import tsx src/scripts/import.ts data/questions/generated.json --approve`
+  2. In Telegram, as an admin: send `generated-questions.txt` to the bot as a file (or the .json). The file limit is 2 MB. Questions in a .txt file are separated by a line with `---`.
+- **The text format** is the same as `/addquestion`, plus an optional `id:` line, and the `question:` can continue over several lines (for code or a data table). See `data/questions/generated-questions.txt` for 862 examples.
+- **Randomness:** numbers, words, scripts and option order are random from a seed. `python3 tools/make_questions.py --seed 8` writes a different set (new numbers, new variants, new ids) and refreshes both files. Questions are served randomly per student and each student sees the answer options in their own order.

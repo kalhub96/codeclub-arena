@@ -102,7 +102,7 @@ def build(g):
         g.code_q('Python', 1, g.py, code, mut, ['Empty things are False.', 'A string with any character, even "0", is True.'],
                  'Falsy values: 0, None, empty text, empty list/dict/set. Everything else is truthy.', 'if items: is the idiomatic empty check.', 'python')
 
-    g.fill('Python', 40, [py_slice, py_listcomp, py_dict, py_str, py_math, py_agg, py_sort, py_set, py_zip, py_fmt, py_loop, py_func, py_truth])
+    g.fill('Python', 58, [py_slice, py_listcomp, py_dict, py_str, py_math, py_agg, py_sort, py_set, py_zip, py_fmt, py_loop, py_func, py_truth])
 
     # ------------------------------------------------------------------ JavaScript
     def js_arr():
@@ -179,7 +179,7 @@ def build(g):
         g.code_q('JavaScript', 4, g.node, code, mut, ['Normal code runs first.', 'Promise callbacks run before timers.', 'Timers run last, in order.'],
                  'Event loop order: synchronous code, then microtasks (promises), then timers.', 'This order explains many "why did it run later" bugs.', 'javascript')
 
-    g.fill('JavaScript', 38, [js_arr, js_reduce, js_str, js_coerce, js_sort, js_obj, js_typeof, js_closure, js_parse, js_async])
+    g.fill('JavaScript', 54, [js_arr, js_reduce, js_str, js_coerce, js_sort, js_obj, js_typeof, js_closure, js_parse, js_async])
 
     # ------------------------------------------------------------------ Node.js
     def node_path():
@@ -228,7 +228,7 @@ def build(g):
         g.code_q('Node.js', 4, g.node, code, mut, ['Normal code runs first.', 'process.nextTick runs before promise callbacks.', 'Timers run last.'],
                  'Node runs: main code, then process.nextTick, then promise callbacks, then timers.', 'Knowing the order helps debug "why did my callback run late".', 'javascript')
 
-    g.fill('Node.js', 24, [node_path, node_buf, node_json, node_url, node_hash, node_loop])
+    g.fill('Node.js', 36, [node_path, node_buf, node_json, node_url, node_hash, node_loop])
 
     # ------------------------------------------------------------------ Linux/Bash
     def b_math():
@@ -282,7 +282,7 @@ def build(g):
         g.code_q('Linux/Bash', 2, g.bash, code, mut, ['grep -c counts matching lines.', 'printf prints one word per line here.'],
                  'grep PATTERN prints matching lines; -c counts them, -v inverts the match.', 'grep -c is a quick way to count errors in a log.', 'bash')
 
-    g.fill('Linux/Bash', 34, [b_math, b_tr, b_cut, b_var, b_seq, b_perm, b_wc])
+    g.fill('Linux/Bash', 46, [b_math, b_tr, b_cut, b_var, b_seq, b_perm, b_wc])
 
     # ------------------------------------------------------------------ SQL
     def sql_q():
@@ -326,7 +326,7 @@ def build(g):
               'WHERE filters rows, GROUP BY makes groups, aggregates (COUNT, SUM, MAX, AVG) summarise them, ORDER BY sorts and LIMIT cuts.',
               setup + '\n\n' + q + f'\n-- returns: {out}', 'sql', 'Always run a new query on a small sample before trusting it on real data.')
 
-    g.fill('SQL', 36, [sql_q])
+    g.fill('SQL', 50, [sql_q])
 
     # ------------------------------------------------------------------ NumPy / Pandas
     def np_basic():
@@ -382,7 +382,7 @@ def build(g):
                  ['Build the table in your head first.', 'Filter, group or sort step by step.'],
                  'A pandas DataFrame is a table: filter with df[condition], group with groupby, sort with sort_values.', 'Pandas is the everyday tool for cleaning and summarising data.', 'python')
 
-    g.fill('NumPy/Pandas', 38, [np_basic, np_shape, np_slice, np_bool, np_bcast, pd_basic, pd_basic])
+    g.fill('NumPy/Pandas', 52, [np_basic, np_shape, np_slice, np_bool, np_bcast, pd_basic, pd_basic])
 
     # ------------------------------------------------------------------ Networking (computed)
     def net_hosts():
@@ -430,7 +430,7 @@ def build(g):
             g.add('Networking', 1, f'What is the default port of {s}?', p, [x[0] for x in g.sample(others, 3)], ['Learn the common ports by heart.', 'Web traffic uses 80 and 443.'],
                   'Standard ports let clients find services without asking.', f'# {s} listens on port {p} by default', 'text', 'Firewall rules are written in ports.')
 
-    g.fill('Networking', 30, [net_hosts, net_mask, net_bcast, net_same, net_bin, net_port, net_port])
+    g.fill('Networking', 44, [net_hosts, net_mask, net_bcast, net_same, net_bin, net_port, net_port])
 
     # ------------------------------------------------------------------ Cryptography (computed)
     def cr_caesar():
@@ -471,7 +471,7 @@ def build(g):
         g.add('Cryptography', 1, f'Which of these is an example of "{cat.lower()}"?', a, g.sample(others, 3), ['Think about whether one key or two keys are used.', 'Hashes cannot be reversed.'],
               'Symmetric = one shared key, asymmetric = public/private pair, hash = one-way fingerprint, password hashing = deliberately slow hash.', f'# {a}: {cat.lower()}', 'text', 'Choose the right tool: never encrypt passwords, hash them.')
 
-    g.fill('Cryptography', 36, [cr_caesar, cr_b64, cr_hex, cr_xor, cr_hashlen, cr_pow, cr_cat])
+    g.fill('Cryptography', 48, [cr_caesar, cr_b64, cr_hex, cr_xor, cr_hashlen, cr_pow, cr_cat])
 
     # ------------------------------------------------------------------ Python for Security
     def ps_ord():
@@ -524,7 +524,7 @@ def build(g):
         g.code_q('Python for Security', 4, g.py, code, mut, ['XOR with the same key twice returns the original.', 'So the sum equals the sum of data.'],
                  'XOR encryption is reversible: (x ^ key) ^ key == x.', 'Simple XOR obfuscation shows up in malware samples.', 'python')
 
-    g.fill('Python for Security', 32, [ps_ord, ps_bytes, ps_re, ps_ipaddr, ps_secrets, ps_url, ps_xor])
+    g.fill('Python for Security', 44, [ps_ord, ps_bytes, ps_re, ps_ipaddr, ps_secrets, ps_url, ps_xor])
 
     # ------------------------------------------------------------------ ML & DL (computed)
     def ml_metric():
@@ -565,7 +565,7 @@ def build(g):
         g.add('Machine Learning', 3, f'Min-max scale x = {x} when the feature ranges from {lo} to {hi}. What is the result?', f'{v:g}', [f'{(x - lo) / hi:g}', f'{x / hi:g}', f'{1 - v:g}', f'{(hi - x) / hi:g}'],
               ['(x - min) / (max - min).'], 'Min-max scaling squeezes a feature into the range 0 to 1.', f'x, lo, hi = {x}, {lo}, {hi}\nprint((x - lo) / (hi - lo))  # {v:g}', 'python', 'Scaling helps distance-based and gradient-based models.')
 
-    g.fill('Machine Learning', 16, [ml_metric, ml_mse, ml_split, ml_kfold, ml_norm])
+    g.fill('Machine Learning', 24, [ml_metric, ml_mse, ml_split, ml_kfold, ml_norm])
 
     def dl_dense():
         a = g.pick([4, 8, 10, 16, 32, 64, 128]); b = g.pick([2, 4, 8, 10, 16, 32, 64])
@@ -597,4 +597,4 @@ def build(g):
         g.code_q('Deep Learning', 2, g.py, code, mut, ['ReLU keeps positives and turns negatives into 0.', '(x > 0).sum() counts positive items.'],
                  'ReLU(x) = max(0, x). It is the most common activation in deep networks.', 'ReLU is cheap and avoids vanishing gradients for positive values.', 'python')
 
-    g.fill('Deep Learning', 16, [dl_dense, dl_conv, dl_batch, dl_flat, dl_relu])
+    g.fill('Deep Learning', 24, [dl_dense, dl_conv, dl_batch, dl_flat, dl_relu])

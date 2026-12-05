@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import type { Bot } from 'grammy';
 import type { Ctx } from './bot.js';
 import { config, isOwner } from './config.js';
 import { addAdmin, isAdmin, listAdmins, removeAdmin, resolveTarget } from './services/admins.js';
 import { retireQuestion, saveQuestion } from './services/questionAdmin.js';
-import { describeIssues, parseTemplate, QuestionItem, TEMPLATE } from './services/questionTemplate.js';
+import { describeIssues, parseTemplate, parseTemplates, QuestionItem, TEMPLATE } from './services/questionTemplate.js';
 import { esc } from './util.js';
 
 const H = { parse_mode: 'HTML' as const };
@@ -16,13 +17,13 @@ export const deps = { download: async (url: string): Promise<string> => (await f
 const ADMIN_HELP = `<b>Admin commands</b>
 /addquestion — add one question (you fill in a short template)
 /removequestion <code>id</code> — stop serving a question
-Send a <b>.json file</b> — add many questions at once
+Send a <b>.json or .txt file</b> — add many questions at once (.txt = the /addquestion format, questions separated by a line with ---; re-sending a file updates instead of duplicating)
 /qr — new club QR code, /qr new — also revokes old codes
 /approve <code>telegram_id</code> — approve a pending sign-up
 /stats — students and question pools
 /admins — list admins
 /addadmin <code>id or @username</code> — owners only
-/removeadmin <code>id or @username</code> — owners only\n\n<b>Events (hidden-person game)</b>\n/newevent <code>name</code> — open a new event for joining\n/eventnote <code>text</code> — where and when to meet\n/startevent — pair players and begin\n/eventstats — numbers\n/endevent — finish`;
+/removeadmin <code>id or @username</code> — owners only\n\n<b>Events (hidden-person game)</b>\n/newevent <code>name</code> — start an event (it is live at once)\n/eventnote <code>text</code> — where and when to meet\n/eventstats — numbers\n/endevent — finish\n/approveall — activate anyone still waiting`;
 
 async function saveFromTemplate(ctx: Ctx, text: string) {
   const parsed = parseTemplate(text);
@@ -58,7 +59,7 @@ export function registerAdmin(bot: Bot<Ctx>) {
     if (text.trim().split('\n').length > 1) return saveFromTemplate(ctx, text);
     waiting.set(ctx.from!.id, Date.now() + WAIT_MS);
     await ctx.reply(
-      `Copy this, change it, and send it back as one message.\n"+" marks the correct option, "-" the wrong ones. Hints, tip and note are optional. Level 1 is Bronze, 6 is Adamantium.\n\n<pre>${esc(TEMPLATE)}</pre>\nSend /cancel to stop.`,
+      `Copy this, change it, and send it back as one message.\n"+" marks the correct option, "-" the wrong ones. Hints, tip and note are optional. The question can continue on the next lines (for code or a table). Level 1 is Bronze, 6 is Adamantium.\n\n<pre>${esc(TEMPLATE)}</pre>\nSend /cancel to stop.`,
       H,
     );
   });
@@ -90,33 +91,55 @@ export function registerAdmin(bot: Bot<Ctx>) {
     return ctx.reply(`Removed: "${q.prompt.slice(0, 80)}". Students who already answered it keep their XP.`);
   });
 
-  // Bulk add: admin sends a .json file.
+  // Bulk add: admin sends a .json file (list of questions) or a .txt file (the /addquestion format, many questions, "---" between them).
   bot.on('message:document', async (ctx, next) => {
     if (!(await guard(ctx))) return next();
     const doc = ctx.message.document;
-    if (!/\.json$/i.test(doc.file_name ?? '')) return ctx.reply('Send a .json file with a list of questions, or use /addquestion for one question.');
-    if ((doc.file_size ?? 0) > 1_000_000) return ctx.reply('That file is too large. The limit is 1 MB.');
-    let items: unknown[];
+    const name = doc.file_name ?? '';
+    const isTxt = /\.txt$/i.test(name);
+    if (!isTxt && !/\.json$/i.test(name)) return ctx.reply('Send a .json or .txt file with questions, or use /addquestion for one question.');
+    if ((doc.file_size ?? 0) > 2_000_000) return ctx.reply('That file is too large. The limit is 2 MB. Split it into two files.');
+    let text: string;
     try {
       const file = await ctx.api.getFile(doc.file_id);
-      const text = await deps.download(`https://api.telegram.org/file/bot${config.BOT_TOKEN}/${file.file_path}`);
-      const json = JSON.parse(text);
-      if (!Array.isArray(json)) throw new Error('not a list');
-      items = json;
+      text = await deps.download(`https://api.telegram.org/file/bot${config.BOT_TOKEN}/${file.file_path}`);
     } catch {
-      return ctx.reply('I could not read that file. It must be a JSON list of questions, like the sample in data/questions/sample.json.');
+      return ctx.reply('I could not download that file. Try again.');
     }
+    // Each entry is either a ready item (json) or a template block (txt).
+    let entries: { index: number; item?: unknown; errors: string[] }[];
+    if (isTxt) {
+      entries = parseTemplates(text);
+      if (!entries.length) return ctx.reply('That file has no questions. Put "---" on its own line between questions.');
+    } else {
+      try {
+        const json = JSON.parse(text);
+        if (!Array.isArray(json)) throw new Error('not a list');
+        entries = json.map((item, i) => ({ index: i + 1, item, errors: [] as string[] }));
+      } catch {
+        return ctx.reply('I could not read that file. It must be a JSON list of questions, like the sample in data/questions/sample.json.');
+      }
+    }
+    await ctx.reply(`Adding ${entries.length} questions…`);
     let ok = 0;
     const problems: string[] = [];
-    for (const [i, item] of items.entries()) {
-      const v = QuestionItem.safeParse(item);
-      if (!v.success) { problems.push(`#${i + 1}: ${describeIssues(v.error).join('; ')}`); continue; }
+    for (const en of entries) {
+      // A question without an "id:" line gets a stable id from its text, so sending the same file twice updates instead of duplicating.
+      if (isTxt && en.item && typeof en.item === 'object' && !(en.item as { external_id?: string }).external_id) {
+        const it = en.item as { language?: string; prompt?: string };
+        (en.item as { external_id?: string }).external_id = 'txt-' + createHash('sha1').update(`${it.language}|${it.prompt}`).digest('hex').slice(0, 12);
+      }
+      if (!en.item) { problems.push(`#${en.index}: ${en.errors.join('; ')}`); continue; }
+      const v = QuestionItem.safeParse(en.item);
+      if (!v.success) { problems.push(`#${en.index}: ${describeIssues(v.error).join('; ')}`); continue; }
       const r = await saveQuestion(v.data, { approve: true, source: 'admin' });
-      if ('error' in r) problems.push(`#${i + 1}: ${r.error}`);
+      if ('error' in r) problems.push(`#${en.index}: ${r.error}`);
       else ok++;
     }
     const shown = problems.slice(0, 8).map((p) => `• ${p}`).join('\n');
-    return ctx.reply(`✅ Added ${ok} of ${items.length} questions.${problems.length ? `\n\nProblems:\n${shown}${problems.length > 8 ? `\n…and ${problems.length - 8} more` : ''}` : ''}`);
+    return ctx.reply(
+      `✅ Added ${ok} of ${entries.length} questions.${problems.length ? `\n\nProblems:\n${shown}${problems.length > 8 ? `\n…and ${problems.length - 8} more` : ''}` : ''}`,
+    );
   });
 
   // ---- manage admins ----

@@ -23,6 +23,16 @@ HTML = [
  ('<script>', 'adds or links JavaScript', '<script src="app.js"></script>'),
  ('<meta charset>', 'declares the text encoding of the page', '<meta charset="utf-8">'),
  ('<h1>', 'marks the main heading of the page', '<h1>Welcome</h1>'),
+ ('<h2>', 'marks a section heading below the main heading', '<h2>Our courses</h2>'),
+ ('<p>', 'holds one paragraph of text', '<p>Welcome to the club.</p>'),
+ ('<div>', 'groups content in a generic block with no meaning of its own', '<div class="card">...</div>'),
+ ('<span>', 'wraps part of a text in a generic inline container', '<p>Score: <span class="big">90</span></p>'),
+ ('<header>', 'holds the intro or logo area at the top of a page', '<header><h1>Code Club</h1></header>'),
+ ('<strong>', 'marks text as important (usually bold)', '<strong>Warning:</strong> save first'),
+ ('<em>', 'marks emphasised text (usually italic)', 'I <em>really</em> like HTML'),
+ ('<hr>', 'draws a horizontal line between sections', '<p>One</p><hr><p>Two</p>'),
+ ('<iframe>', 'embeds another web page inside this one', '<iframe src="https://example.com"></iframe>'),
+ ('<link>', 'connects an external file such as a stylesheet', '<link rel="stylesheet" href="style.css">'),
 ]
 CSS = [
  ('display: flex', 'lays children out in a flexible row or column', '.row { display: flex; }'),
@@ -47,6 +57,18 @@ CSS = [
  ('line-height', 'sets the height of each line of text', 'p { line-height: 1.6; }'),
  ('box-sizing: border-box', 'includes padding and border inside the width', '* { box-sizing: border-box; }'),
  ('position: sticky', 'keeps an element visible while scrolling past it', 'header { position: sticky; top: 0; }'),
+ ('color', 'sets the colour of the text', 'p { color: navy; }'),
+ ('background-color', 'fills the background of an element', '.card { background-color: #eee; }'),
+ ('width', 'sets how wide an element is', '.card { width: 300px; }'),
+ ('flex-direction', 'chooses whether flex items go in a row or a column', '.col { display: flex; flex-direction: column; }'),
+ ('display: none', 'hides an element and removes its space', '.hidden { display: none; }'),
+ ('visibility: hidden', 'hides an element but keeps its space', '.ghost { visibility: hidden; }'),
+ ('font-size', 'sets the size of the text', 'h1 { font-size: 2rem; }'),
+ ('border', 'draws a line around an element', '.card { border: 1px solid gray; }'),
+ (':first-child', 'selects an element that is the first child of its parent', 'li:first-child { font-weight: bold; }'),
+ ('rem', 'measures sizes relative to the root font size', 'p { font-size: 1.2rem; }'),
+ ('calc()', 'does maths with mixed units', '.side { width: calc(100% - 200px); }'),
+ ('position: fixed', 'keeps an element fixed on the screen while scrolling', '.chat { position: fixed; bottom: 8px; right: 8px; }'),
 ]
 REACT = [
  ('useState', 'stores a value and re-renders when it changes', 'const [count, setCount] = useState(0);'),
@@ -67,6 +89,13 @@ REACT = [
  ('React.memo', 'skips re-rendering when props did not change', 'const Row = React.memo(function Row(props) { /* ... */ });'),
  ('useReducer', 'manages complex state with a reducer function', 'const [state, dispatch] = useReducer(reducer, initial);'),
  ('virtual DOM', 'an in-memory copy React compares to update the page efficiently', '// React diffs the old and new virtual DOM, then patches the real DOM'),
+ ('state', 'data a component remembers that can change over time', 'const [open, setOpen] = useState(false);'),
+ ('component', 'a reusable function that returns a piece of UI', 'function Badge() { return <span>New</span>; }'),
+ ('custom hook', 'a function starting with use that shares stateful logic', 'function useCounter() { const [n, setN] = useState(0); return [n, setN]; }'),
+ ('dependency array', 'the list that tells useEffect when to run again', 'useEffect(() => load(id), [id]);'),
+ ('onChange', 'the attribute that fires when an input value changes', '<input onChange={e => setName(e.target.value)} />'),
+ ('React Router', 'a library that switches pages without reloading the site', '<Route path="/about" element={<About />} />'),
+ ('prop drilling', 'passing props through many layers just to reach a deep child', '<A user={u}><B user={u}><C user={u} /></B></A>'),
 ]
 TS = [
  ('interface', 'describes the shape of an object', 'interface User { id: number; name: string; }'),
@@ -87,6 +116,13 @@ TS = [
  ('never', 'the type of something that can never happen', 'function fail(msg: string): never { throw new Error(msg); }'),
  ('type guard', 'a check that narrows a value to a more exact type', 'if (typeof v === "string") v.toUpperCase();'),
  ('non-null assertion', 'tells TypeScript a value is not null or undefined', 'const el = document.getElementById("app")!;'),
+ ('intersection type', 'combines several types into one that has all their members', 'type Admin = User & { level: number };'),
+ ('literal type', 'allows only one exact value', 'let dir: "left" | "right" = "left";'),
+ ('type assertion', 'tells TypeScript to treat a value as a different type', 'const n = input as number;'),
+ ('Record<K, V>', 'builds an object type with keys K and values V', 'type Scores = Record<string, number>;'),
+ ('declaration file', 'describes the types of plain JavaScript code', '// math.d.ts\ndeclare function add(a: number, b: number): number;'),
+ ('strict mode', 'a compiler setting that turns on all strict type checks', '{ "compilerOptions": { "strict": true } }'),
+ ('Readonly<T>', 'makes every property of T read-only', 'const p: Readonly<User> = { id: 1, name: "A" };'),
 ]
 WEBSEC = [  # (name, what happens, best defence)
  ('XSS', "an attacker's script runs in other users' browsers", 'escape output and set a Content-Security-Policy', 'element.innerHTML = userInput; // dangerous\nelement.textContent = userInput; // safe'),
@@ -101,6 +137,10 @@ WEBSEC = [  # (name, what happens, best defence)
  ('DoS', 'a flood of requests keeps real users out', 'rate limiting and a CDN or WAF', 'limiter({ windowMs: 60000, max: 100 })'),
  ('Weak password storage', 'passwords are saved in plain text or with a fast hash', 'hash with bcrypt, scrypt or Argon2', 'const hash = await bcrypt.hash(password, 12);'),
  ('Open redirect', 'a site sends users to a URL taken from the request', 'allow only known redirect targets', 'if (!ALLOWED.includes(url)) url = "/";'),
+ ('CORS misconfiguration', 'a server lets any website read its responses', 'allow only trusted origins', 'Access-Control-Allow-Origin: https://club.dev'),
+ ('IDOR', "changing an id in the URL shows another user's data", 'check ownership on the server for every request', 'if (doc.ownerId !== user.id) return res.sendStatus(403);'),
+ ('Credential stuffing', 'an attacker tries passwords leaked from other sites', 'unique passwords and multi-factor authentication', '# Use a password manager and turn on MFA'),
+ ('Security misconfiguration', 'default passwords or open admin pages are left on a live server', 'change defaults and close unused services', 'ufw deny 3306'),
 ]
 ML = [
  ('overfitting', 'the model memorises the training data and fails on new data', 'train acc 99%, test acc 70%'),
@@ -121,6 +161,14 @@ ML = [
  ('regularization', 'a penalty that discourages overly complex models', 'Ridge(alpha=1.0)'),
  ('confusion matrix', 'a table of correct and wrong predictions per class', 'confusion_matrix(y_true, y_pred)'),
  ('feature scaling', 'putting features on a similar range', 'StandardScaler().fit_transform(X)'),
+ ('hyperparameter', 'a setting you choose before training, such as the learning rate', 'KNeighborsClassifier(n_neighbors=5)'),
+ ('ensemble', 'combining several models to make one better prediction', 'VotingClassifier([("lr", lr), ("rf", rf)])'),
+ ('random forest', 'many decision trees voting together', 'RandomForestClassifier(n_estimators=100)'),
+ ('k-nearest neighbors', 'predicts from the closest examples in the data', 'KNeighborsClassifier(n_neighbors=3)'),
+ ('precision', 'of the items predicted positive, the share that are truly positive', 'precision_score(y_true, y_pred)'),
+ ('recall', 'of all real positives, the share the model found', 'recall_score(y_true, y_pred)'),
+ ('data leakage', 'information from the test set sneaking into training', 'scaler.fit(X_all)  # wrong: fit on train only'),
+ ('decision tree', 'a model that asks a chain of yes/no questions about the features', 'DecisionTreeClassifier(max_depth=3)'),
 ]
 DL = [
  ('activation function', 'adds non-linearity so networks can learn complex patterns', 'layers.Dense(64, activation="relu")'),
@@ -141,6 +189,13 @@ DL = [
  ('transformer', 'an architecture built on attention', 'layers.MultiHeadAttention(num_heads=8, key_dim=64)'),
  ('vanishing gradient', 'gradients shrink so early layers barely learn', '# deep sigmoid networks: gradients near 0'),
  ('overfitting', 'training score is great but new-data score is poor', 'val_loss rises while loss falls'),
+ ('attention', 'lets a model focus on the most relevant parts of its input', 'weights = softmax(q @ k.T / sqrt(d))'),
+ ('fine-tuning', 'training a pretrained model a little more on your own data', 'base.trainable = True'),
+ ('GAN', 'two networks, a generator and a discriminator, that compete', 'fake = generator(noise)'),
+ ('autoencoder', 'a network that compresses data to a small code and rebuilds it', 'encoded = Dense(32)(inputs)'),
+ ('batch normalization', 'rescales layer outputs to stabilise training', 'layers.BatchNormalization()'),
+ ('early stopping', 'stops training when validation loss stops improving', 'EarlyStopping(patience=3)'),
+ ('LSTM', 'an RNN cell with gates that remembers long sequences', 'layers.LSTM(128)'),
 ]
 
 
@@ -150,14 +205,15 @@ def cap(s): return s[0].upper() + s[1:]
 def build_tables(g):
     def level(i, n): return 1 + (i * 3) // n
 
-    def term_def(lang, rows, kind, slang, f1=True, f2=True, quota=None):
+    def term_def(lang, rows, kind, slang, f1=True, f2=True, style='verb'):
         """F1: pick the term from a description. F2: pick the description of a term."""
         n = len(rows)
         for i, (term, what, code) in enumerate(rows):
             others = [r for j, r in enumerate(rows) if j != i]
             d = level(i, n)
             if f1:
-                g.add(lang, d, f'Which {kind} {what}?', term, [o[0] for o in g.sample(others, 3)],
+                q1 = f'Which {kind} {what}?' if style == 'verb' else f'Which {kind} is described as: "{what}"?'
+                g.add(lang, d, q1, term, [o[0] for o in g.sample(others, 3)],
                       ['Think about what you would use it for.', 'Look at the wording of the question for a clue.'],
                       f'{term}: it {what}.', code, slang, f'Learn {term} by using it in a tiny example.')
             if f2:
@@ -167,10 +223,10 @@ def build_tables(g):
 
     term_def('HTML', HTML, 'tag', 'html')
     term_def('CSS', CSS, 'CSS feature', 'css')
-    term_def('React', REACT, 'React feature', 'jsx')
-    term_def('TypeScript', TS, 'TypeScript feature', 'typescript')
-    term_def('Machine Learning', ML, 'machine-learning term', 'python', f1=True, f2=True)
-    term_def('Deep Learning', DL, 'deep-learning term', 'python', f1=True, f2=True)
+    term_def('React', REACT, 'React idea', 'jsx', style='quote')
+    term_def('TypeScript', TS, 'TypeScript feature', 'typescript', style='quote')
+    term_def('Machine Learning', ML, 'machine-learning term', 'python', style='quote')
+    term_def('Deep Learning', DL, 'deep-learning term', 'python', style='quote')
 
     n = len(WEBSEC)
     for i, (name, what, fix, code) in enumerate(WEBSEC):
