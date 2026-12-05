@@ -357,7 +357,15 @@ export function createBot() {
     return ctx.answerCallbackQuery({ text: describeResult(r.status), show_alert: r.status === 'limit' });
   });
 
-  bot.catch((err) => console.error('Bot error:', err.error));
+  bot.catch((err) => {
+    console.error('Bot error:', err.error);
+    // Never fail silently: tell the person something broke. 42P01 = a table is missing (migration not applied).
+    const e = err.error as { code?: string; cause?: { code?: string } };
+    const missing = (e?.code ?? e?.cause?.code) === '42P01';
+    void err.ctx
+      .reply(missing ? '⚠️ The database is not fully set up (a table is missing). An admin must run the database migration: npm run db:migrate' : '⚠️ Something went wrong. Please try again.')
+      .catch(() => {});
+  });
   registerEventPlay(bot);
   registerEventAnswers(bot); // last: plain text is an event answer only if nothing above handled it
   return bot;
