@@ -319,6 +319,12 @@ function promptNode(blocks) {
 function eventScreen() {
   const v = S.ev;
   if (!v) return h('main', { class: 'screen' }, h('div', { class: 'skel' }), h('div', { class: 'skel' }));
+  if (v.failed) {
+    return h('main', { class: 'screen' }, h('div', { class: 'empty' },
+      h('h2', { class: 'title' }, "Couldn't load the game"),
+      h('p', null, 'This is a problem on our side, not a missing game. Try again in a moment. If it keeps happening, tell an admin.'),
+      h('button', { class: 'btn primary', onclick: () => { S.ev = null; render(); loadEvent(); } }, 'Try again')));
+  }
   if (v.none) {
     return h('main', { class: 'screen' }, h('div', { class: 'empty' },
       h('h2', { class: 'title' }, 'No game yet'),
@@ -625,7 +631,7 @@ async function openEvent() {
 }
 async function loadEvent() {
   try { const r = await api('/event'); S.ev = r.view || { none: true }; }
-  catch (e) { toast(msgFor(e)); S.ev = { none: true }; }
+  catch (e) { toast(msgFor(e)); S.ev = { failed: true }; }
   render();
 }
 async function joinEventNow() {
