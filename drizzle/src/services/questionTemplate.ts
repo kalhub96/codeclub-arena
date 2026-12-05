@@ -38,7 +38,7 @@ code: html
 </main>
 note: Use one h1 per page.`;
 
-const KEY = /^(language|level|question|options|hint|tip|code|note|xp)\s*:\s*(.*)$/i;
+const KEY = /^(id|language|level|question|options|hint|tip|code|note|xp)\s*:\s*(.*)$/i;
 
 /** Parses the line-based template. Returns the item, or readable problems to show the admin. */
 export function parseTemplate(raw: string): { item?: unknown; errors: string[] } {
@@ -47,7 +47,7 @@ export function parseTemplate(raw: string): { item?: unknown; errors: string[] }
   if (/^\/addquestion(@\w+)?\s*$/i.test((lines[0] ?? '').trim())) lines.shift();
   else if (/^\/addquestion(@\w+)?\s/i.test(lines[0] ?? '')) lines[0] = lines[0]!.replace(/^\/addquestion(@\w+)?\s+/i, '');
 
-  const f: { language?: string; level?: string; question?: string; tip?: string; note?: string; xp?: string; lang?: string } = {};
+  const f: { id?: string; language?: string; level?: string; question?: string; tip?: string; note?: string; xp?: string; lang?: string } = {};
   const hints: string[] = [];
   const options: string[] = [];
   let answer: string | undefined;
@@ -81,6 +81,11 @@ export function parseTemplate(raw: string): { item?: unknown; errors: string[] }
       code = buf.join('\n').replace(/^\n+|\s+$/g, '');
     } else if (key === 'hint') {
       if (val) hints.push(val);
+    } else if (key === 'question') {
+      // The question may continue on the next lines (code, data tables...) until the next key.
+      const buf = [val];
+      while (i + 1 < lines.length && !KEY.test(lines[i + 1]!)) buf.push(lines[++i]!);
+      f.question = buf.join('\n').replace(/\s+$/g, '');
     } else {
       (f as Record<string, string>)[key === 'question' ? 'question' : key] = val;
     }
@@ -100,6 +105,7 @@ export function parseTemplate(raw: string): { item?: unknown; errors: string[] }
   return {
     errors,
     item: {
+      ...(f.id ? { external_id: f.id } : {}), // optional "id:" line: loading the same id again updates the question instead of adding a copy
       language: f.language,
       difficulty: Number(f.level),
       prompt: f.question,
@@ -115,5 +121,38 @@ export function parseTemplate(raw: string): { item?: unknown; errors: string[] }
   };
 }
 
+/**
+ * Many questions in one text: separate them with a line that only contains "---".
+ * Used by the .txt file upload. Each block is parsed exactly like a single /addquestion template.
+ */
+export function parseTemplates(raw: string): { index: number; item?: unknown; errors: string[] }[] {
+  return raw
+    .replace(/\r/g, '')
+    .split(/^\s*-{3,}\s*$/m)
+    .flatMap((b) => splitTemplates(b)) // a new "language:" line also starts a new question, so "---" is optional
+    .map((b) => b.trim())
+    .filter(Boolean)
+    .map((b, i) => ({ index: i + 1, ...parseTemplate(b) }));
+}
+
 export const describeIssues = (e: z.ZodError) =>
   e.issues.map((i) => (i.path.length ? `${i.path.join('.')}: ${i.message}` : i.message));
+
+/** Splits text holding several questions: every "language:" line starts a new one. */
+export function splitTemplates(raw: string): string[] {
+  const lines = raw.replace(/\r/g, '').split('\n');
+  if (/^\/addquestion(@\w+)?\s*$/i.test((lines[0] ?? '').trim())) lines.shift();
+  const blocks: string[][] = [];
+  const hasLang = (b: string[]) => b.some((x) => /^language\s*:/i.test(x));
+  for (const l of lines) {
+    const cur = blocks[blocks.length - 1];
+    if (!cur) blocks.push([]);
+    else if (/^language\s*:/i.test(l) && hasLang(cur)) {
+      // An "id:" line written just before "language:" belongs to the new question.
+      const id = cur.length > 1 && /^id\s*:/i.test(cur[cur.length - 1]!) ? cur.pop()! : null;
+      blocks.push(id ? [id] : []);
+    }
+    blocks[blocks.length - 1]!.push(l);
+  }
+  return blocks.map((b) => b.join('\n')).filter((b) => /^language\s*:/im.test(b));
+}

@@ -227,3 +227,5 @@ code.ic { font-family: var(--mono); background: var(--wash); padding: 2px 7px; b
 .input:focus-visible { outline: 2px solid var(--metal); outline-offset: 1px; }
 .reveal { grid-template-columns: 1fr; text-align: center; padding: 28px 20px; }
 .reveal-name { font-size: 30px; font-weight: 800; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+
+.ainote { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

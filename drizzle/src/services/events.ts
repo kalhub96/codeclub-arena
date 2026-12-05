@@ -1,8 +1,8 @@
-import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { eventPlayers, events, languages, students, tracks, type EventPuzzle, type Student } from '../db/schema.js';
+import { eventGames, eventPlayers, events, languages, students, tracks, type EventPuzzle, type Student } from '../db/schema.js';
 import { visiblePeers } from '../db/visibility.js';
-import { isCorrect, pickTarget, promptBlocks, puzzlesFor, STAGES, type PromptBlock } from './eventPuzzles.js';
+import { isCorrect, pickTarget, promptBlocks, puzzlesFor, rng, STAGES, type GameDraft, type PromptBlock } from './eventPuzzles.js';
 
 export const ANSWER_WINDOW_MS = 30 * 60_000;
 export const TRY_COOLDOWN_MS = 2000;
@@ -10,20 +10,78 @@ export const TRY_COOLDOWN_MS = 2000;
 export type EventRow = typeof events.$inferSelect;
 export type PlayerRow = typeof eventPlayers.$inferSelect;
 
-/** The one event that is not finished yet (open for joining, or live). */
+/**
+ * THE event. It is always on: if no event is running, "Arena Hunt" is created on the spot, so students
+ * never see "no event". (/endevent only starts a fresh round for everybody.)
+ */
 export async function currentEvent(): Promise<EventRow | null> {
-  const [e] = await db.select().from(events).where(ne(events.status, 'ended')).orderBy(desc(events.id)).limit(1);
-  return e ?? null;
+  const find = async () => (await db.select().from(events).where(ne(events.status, 'ended')).orderBy(desc(events.id)).limit(1))[0] ?? null;
+  const e = await find();
+  if (e) return e;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(424242)`);
+    const [again] = await tx.select().from(events).where(ne(events.status, 'ended')).orderBy(desc(events.id)).limit(1);
+    if (again) return again;
+    const [c] = await tx.insert(events).values({ name: 'Arena Hunt', createdBy: 0, status: 'live', startedAt: new Date() }).returning();
+    return c!;
+  });
 }
 
-export async function createEvent(name: string, by: number): Promise<{ event: EventRow } | { error: string }> {
-  if (await currentEvent()) return { error: 'There is already an event running. Finish it with /endevent first.' };
-  // Live from the first second: there is no minimum number of players and no start step.
-  const [event] = await db
-    .insert(events)
-    .values({ name: name.trim().slice(0, 80), createdBy: by, status: 'live', startedAt: new Date() })
-    .returning();
-  return { event: event! };
+export async function createEvent(_name: string, _by: number): Promise<{ event: EventRow } | { error: string }> {
+  return { error: 'The event is always on. Rename it with /eventname, and add games with /newgame.' };
+}
+
+export async function setEventName(name: string): Promise<EventRow | null> {
+  const e = await currentEvent();
+  if (!e) return null;
+  const [u] = await db.update(events).set({ name: name.trim().slice(0, 80) }).where(eq(events.id, e.id)).returning();
+  return u ?? null;
+}
+
+/** Puzzles for a player: a random admin-made game for their track (or for all tracks), else the built-in ones. */
+export async function makePuzzles(trackId: number, trackName: string, seed: number): Promise<EventPuzzle[]> {
+  const pool = await db
+    .select({ puzzles: eventGames.puzzles })
+    .from(eventGames)
+    .where(and(eq(eventGames.active, true), sql`(${eventGames.trackId} is null or ${eventGames.trackId} = ${trackId})`))
+    .orderBy(eventGames.id);
+  if (!pool.length) return puzzlesFor(trackName, seed);
+  return pool[Math.floor(rng(seed)() * pool.length)]!.puzzles;
+}
+
+export async function createGame(by: number, d: GameDraft): Promise<{ id: number; track: string } | { error: string }> {
+  let trackId: number | null = null;
+  let trackName = 'all tracks';
+  if (d.track !== 'all') {
+    const all = await db.select().from(tracks);
+    const key = d.track.replace(/[\s_-]/g, '');
+    const t = all.find((x) => x.name.toLowerCase().replace(/[\s_-]/g, '').includes(key));
+    if (!t) return { error: `Unknown track "${d.track}". Use: ${all.map((x) => x.name.toLowerCase().replace(/\s+/g, '')).join(', ')} or all.` };
+    trackId = t.id;
+    trackName = t.name;
+  }
+  const [g] = await db.insert(eventGames).values({ title: d.title, trackId, puzzles: d.puzzles, createdBy: by }).returning({ id: eventGames.id });
+  return { id: g!.id, track: trackName };
+}
+
+export async function listGames() {
+  return db
+    .select({
+      id: eventGames.id,
+      title: eventGames.title,
+      active: eventGames.active,
+      stages: sql<number>`jsonb_array_length(${eventGames.puzzles})::int`,
+      track: tracks.name,
+    })
+    .from(eventGames)
+    .leftJoin(tracks, eq(tracks.id, eventGames.trackId))
+    .orderBy(desc(eventGames.id))
+    .limit(30);
+}
+
+export async function setGameActive(id: number, active: boolean) {
+  const r = await db.update(eventGames).set({ active }).where(eq(eventGames.id, id)).returning({ title: eventGames.title });
+  return r[0]?.title ?? null;
 }
 
 export async function setMeetNote(note: string): Promise<EventRow | null> {
@@ -51,7 +109,7 @@ export async function getPlayer(eventId: number, studentId: number): Promise<Pla
   const [t] = await db.select({ name: tracks.name }).from(tracks).where(eq(tracks.id, p.trackId));
   const [u] = await db
     .update(eventPlayers)
-    .set({ puzzles: puzzlesFor(t?.name ?? '', eventId * 1_000_003 + studentId) })
+    .set({ puzzles: await makePuzzles(p.trackId, t?.name ?? '', eventId * 1_000_003 + studentId) })
     .where(eq(eventPlayers.id, p.id))
     .returning();
   return u ?? p;
@@ -104,14 +162,15 @@ export async function join(me: Student, event: EventRow): Promise<JoinResult> {
         studentId: me.id,
         trackId: track.id,
         targetId: target?.studentId ?? null,
-        puzzles: puzzlesFor(track.name, event.id * 1_000_003 + me.id),
+        puzzles: await makePuzzles(track.id, track.name, event.id * 1_000_003 + me.id + Math.floor(Math.random() * 1_000_000)),
         awaitingUntil: new Date(Date.now() + ANSWER_WINDOW_MS),
       })
       .returning();
 
     const matched: { student: Student; player: PlayerRow }[] = [];
     for (const o of others.filter((x) => !x.p.targetId)) {
-      const [u] = await tx.update(eventPlayers).set({ targetId: me.id }).where(eq(eventPlayers.id, o.p.id)).returning();
+      const met = o.p.finishedAt ? [...o.p.met, { targetId: me.id, at: new Date().toISOString() }] : o.p.met; // already finished: this is their meet-up
+      const [u] = await tx.update(eventPlayers).set({ targetId: me.id, met }).where(eq(eventPlayers.id, o.p.id)).returning();
       if (u) matched.push({ student: o.student, player: u });
     }
     return { kind: 'joined', player: player!, matched };
@@ -209,11 +268,79 @@ export async function submitAnswer(me: Student, text: string, opts: { open?: boo
   const done = stage >= p.puzzles.length; // a game can have any number of stages
   const [u] = await db
     .update(eventPlayers)
-    .set(done ? { stage, finishedAt: new Date(), awaitingUntil: null } : { stage, awaitingUntil: new Date(now + ANSWER_WINDOW_MS) })
+    .set(
+      done
+        ? { stage, finishedAt: new Date(), awaitingUntil: null, met: p.targetId ? [...p.met, { targetId: p.targetId, at: new Date().toISOString() }] : p.met }
+        : { stage, awaitingUntil: new Date(now + ANSWER_WINDOW_MS) },
+    )
     .where(and(eq(eventPlayers.id, p.id), eq(eventPlayers.stage, p.stage))) // a double tap cannot skip a stage
     .returning();
   if (!u) return { kind: 'wrong' };
   return done ? { kind: 'done', player: u } : { kind: 'next', player: u };
+}
+
+export type NextRound = { kind: 'started'; player: PlayerRow } | { kind: 'not_finished' | 'no_event' | 'nobody_left' };
+
+/**
+ * Another round: a NEW hidden person of the same gender (never someone already found) and a fresh puzzle set.
+ * Only possible once the current round is finished and its person was revealed.
+ */
+export async function nextRound(me: Student): Promise<NextRound> {
+  const event = await currentEvent();
+  if (!event || event.status === 'ended') return { kind: 'no_event' };
+  const track = await trackOf(me);
+  if (!track) return { kind: 'no_event' };
+  return db.transaction(async (tx): Promise<NextRound> => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${event.id})`);
+    const [p] = await tx.select().from(eventPlayers).where(and(eq(eventPlayers.eventId, event.id), eq(eventPlayers.studentId, me.id)));
+    if (!p || !p.finishedAt || !p.targetId) return { kind: 'not_finished' };
+
+    const pool = await tx
+      .select({ studentId: eventPlayers.studentId })
+      .from(eventPlayers)
+      .innerJoin(students, eq(students.id, eventPlayers.studentId))
+      .where(and(eq(eventPlayers.eventId, event.id), visiblePeers(me))); // THE GENDER RULE: same gender only
+    const metIds = new Set(p.met.map((m) => m.targetId));
+    const all = await tx.select({ targetId: eventPlayers.targetId }).from(eventPlayers).where(eq(eventPlayers.eventId, event.id));
+    const lookedFor = new Map<number, number>();
+    for (const a of all) if (a.targetId) lookedFor.set(a.targetId, (lookedFor.get(a.targetId) ?? 0) + 1);
+    const target = pickTarget(pool.filter((c) => !metIds.has(c.studentId)).map((c) => ({ studentId: c.studentId, lookedForBy: lookedFor.get(c.studentId) ?? 0 })));
+    if (!target) return { kind: 'nobody_left' };
+
+    const [u] = await tx
+      .update(eventPlayers)
+      .set({
+        targetId: target.studentId,
+        stage: 0,
+        finishedAt: null,
+        lastTryAt: null,
+        puzzles: await makePuzzles(track.id, track.name, event.id * 1_000_003 + me.id + p.met.length * 7919 + Math.floor(Math.random() * 1_000_000)),
+        awaitingUntil: new Date(Date.now() + ANSWER_WINDOW_MS),
+      })
+      .where(eq(eventPlayers.id, p.id))
+      .returning();
+    return { kind: 'started', player: u! };
+  });
+}
+
+/** Everyone this student has found in any event, newest first. THE GENDER RULE: only same-gender people are ever listed. */
+export async function meetups(me: Student) {
+  const rows = await db
+    .select({ met: eventPlayers.met, eventName: events.name })
+    .from(eventPlayers)
+    .innerJoin(events, eq(events.id, eventPlayers.eventId))
+    .where(eq(eventPlayers.studentId, me.id));
+  const flat = rows.flatMap((r) => r.met.map((m) => ({ ...m, eventName: r.eventName })));
+  if (!flat.length) return [];
+  const peers = await db
+    .select({ id: students.id, name: students.fullName, batchYear: students.batchYear })
+    .from(students)
+    .where(and(inArray(students.id, [...new Set(flat.map((m) => m.targetId))]), visiblePeers(me)));
+  const byId = new Map(peers.map((p) => [p.id, p]));
+  return flat
+    .filter((m) => byId.has(m.targetId))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .map((m) => ({ id: m.targetId, name: byId.get(m.targetId)!.name, batchYear: byId.get(m.targetId)!.batchYear, at: m.at, eventName: m.eventName }));
 }
 
 export const foundText = (e: EventRow) =>
@@ -227,6 +354,8 @@ export type EventView = {
   title?: string;
   blocks?: PromptBlock[];
   reveal?: { name: string; batchYear: number } | null;
+  round?: number; // which round the player is in (play)
+  rounds?: number; // how many people the player has found so far (done)
 };
 
 /** Everything the Mini App needs to draw the event screen. The puzzle answer is never included. */
@@ -239,11 +368,11 @@ export async function eventView(me: Student, opts: { openWindow?: boolean } = {}
   if (p.finishedAt) {
     if (!p.targetId) return { ...base, state: 'no_partner' }; // solved it, but nobody else of the group has joined yet
     const t = await revealTarget(me, p);
-    return { ...base, state: 'done', reveal: t ? { name: t.name, batchYear: t.batchYear } : null };
+    return { ...base, state: 'done', rounds: p.met.length, reveal: t ? { name: t.name, batchYear: t.batchYear } : null };
   }
   if (opts.openWindow) await openAnswerWindow(p.id);
   const z = p.puzzles[p.stage]!;
-  return { ...base, total: p.puzzles.length, state: 'play', stage: p.stage + 1, title: z.title, blocks: promptBlocks(z.prompt) };
+  return { ...base, total: p.puzzles.length, round: p.met.length + 1, state: 'play', stage: p.stage + 1, title: z.title, blocks: promptBlocks(z.prompt) };
 }
 
 /** Small summary for the home banner. */

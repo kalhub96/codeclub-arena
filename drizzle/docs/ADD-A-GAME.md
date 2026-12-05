@@ -1,5 +1,8 @@
 # How to add a new event game
 
+> **Easiest way (no code):** send `/newgame` to the bot as an admin. It shows the format: a title, a track and 2 to 5 lines of `question | answer`. Manage them with `/games`, `/delgame id` and `/gameon id`. Students get a random game for their course, and the built-in puzzles below are used only when no admin game exists. The rest of this page is for writing a generated (randomised) game in code.
+
+
 A "game" is the set of puzzles a student solves in the event to reveal their hidden person. Each course
 (track) has its own game. Everything lives in **one file**: `src/services/eventPuzzles.ts`.
 

@@ -175,6 +175,17 @@ export const events = pgTable('events', {
   startedAt: timestamp('started_at', { withTimezone: true }),
 });
 
+/** A game made by the admins (no code): 2 to 5 puzzles for one track, or for every track (trackId null). */
+export const eventGames = pgTable('event_games', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  trackId: integer('track_id').references(() => tracks.id),
+  puzzles: jsonb('puzzles').$type<EventPuzzle[]>().notNull(),
+  active: boolean('active').notNull().default(true),
+  createdBy: bigint('created_by', { mode: 'number' }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const eventPlayers = pgTable(
   'event_players',
   {
@@ -191,6 +202,8 @@ export const eventPlayers = pgTable(
     targetId: integer('target_id').references(() => students.id),
     stage: integer('stage').notNull().default(0),
     puzzles: jsonb('puzzles').$type<EventPuzzle[]>().notNull().default([]),
+    /** Every hidden person this player has found so far (one entry per finished round). */
+    met: jsonb('met').$type<{ targetId: number; at: string }[]>().notNull().default([]),
     awaitingUntil: timestamp('awaiting_until', { withTimezone: true }),
     lastTryAt: timestamp('last_try_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
