@@ -9,8 +9,11 @@ import {
   eventStats,
   getPlayer,
   join,
+  meetups,
+  nextRound,
   openAnswerWindow,
   puzzleText,
+  revealsForMatched,
   revealTarget,
   setMeetNote,
   startEvent,
@@ -35,7 +38,7 @@ export function registerEventAdmin(bot: Bot<Ctx>) {
     const r = await createEvent(name, ctx.from!.id);
     if ('error' in r) return ctx.reply(r.error);
     return ctx.reply(
-      `✅ Event "${r.event.name}" is open for joining.\n\n• Set where and when to meet: /eventnote <text>\n• Tell the club to send /event to this bot and tap Join\n• When enough people joined: /startevent\n• Check numbers any time: /eventstats`,
+      `🚀 Event "${r.event.name}" is LIVE now. There is no minimum number of players and nothing to start: each student plays the moment they join.\n\n• Set where and when to meet: /eventnote <text>\n• Tell the club to send /event to this bot (or open the Event tab in the app) and tap Join\n• Check numbers any time: /eventstats\n• Finish it: /endevent`,
     );
   });
 
@@ -47,15 +50,13 @@ export function registerEventAdmin(bot: Bot<Ctx>) {
     return ctx.reply(e ? `📍 Meet-up note saved: ${note}` : 'No event running. Create one with /newevent.');
   });
 
+  // Only needed for events created by the older two-step flow.
   bot.command('startevent', async (ctx) => {
     if (!(await guard(ctx))) return;
     const e = await currentEvent();
     if (!e) return ctx.reply('No event running. Create one with /newevent.');
     const r = await startEvent(e);
-    if ('error' in r) return ctx.reply(r.error);
-    return ctx.reply(
-      `🚀 "${e.name}" is live.\nPaired: ${r.matched.male} men, ${r.matched.female} women (each only with their own gender).\nAlone in their group, no partner: ${r.alone}.\n\nTell the club to send /event to the bot to start their puzzle. Joining is now closed.`,
-    );
+    return ctx.reply('error' in r ? 'Events are live as soon as you create them. Nothing to start.' : `🚀 "${e.name}" is live.`);
   });
 
   bot.command('endevent', async (ctx) => {
@@ -71,19 +72,26 @@ export function registerEventAdmin(bot: Bot<Ctx>) {
     const rows = await eventStats(e);
     const line = (g: 'male' | 'female', label: string) => {
       const r = rows.find((x) => x.gender === g);
-      return `${label}: joined ${r?.joined ?? 0}, paired ${r?.paired ?? 0}, finished ${r?.finished ?? 0}`;
+      return `${label}: joined ${r?.joined ?? 0}, paired ${r?.paired ?? 0}, waiting for a partner ${r?.waiting ?? 0}, finished ${r?.finished ?? 0}`;
     };
     return ctx.reply(`Event "${e.name}" (${e.status})\n${line('male', 'Men')}\n${line('female', 'Women')}${e.meetNote ? `\n📍 ${e.meetNote}` : ''}`);
   });
 }
 
 const revealText = (name: string, batch: number, note: string) =>
-  `🎉 <b>You cracked it!</b>\n\nYour person is <b>${esc(name)}</b> (batch ${batch} E.C.).\n${note ? `📍 ${esc(note)}\n` : ''}\nGo and find them. Say hi! 👋`;
+  `Your person is <b>${esc(name)}</b> (batch ${batch} E.C.).\n${note ? `📍 ${esc(note)}\n` : ''}\nGo and find them. Say hi! 👋`;
+
+const WAIT_TEXT =
+  '🎉 <b>You solved everything!</b>\n\nBut nobody else of your group has joined yet, so your hidden person is not here yet. I will message you the moment they join.';
 
 async function showReveal(ctx: Ctx, me: Student, event: EventRow, p: PlayerRow) {
+  if (!p.targetId) return ctx.reply(WAIT_TEXT, H);
   const t = await revealTarget(me, p);
   if (!t) return ctx.reply('That person is no longer available. Ask an admin.');
-  return ctx.reply(revealText(t.name, t.batchYear, event.meetNote), H);
+  return ctx.reply(`🎉 <b>You cracked it!</b>\n\n${revealText(t.name, t.batchYear, event.meetNote)}\n\nWant another one? You can also see everyone you found with /meet.`, {
+    ...H,
+    reply_markup: new InlineKeyboard().text('🔁 Find another person', 'ev:n'),
+  });
 }
 
 /** Student side. Registered after the "must be an active student" gate. */
@@ -93,18 +101,13 @@ export function registerEventPlay(bot: Bot<Ctx>) {
     const e = await currentEvent();
     if (!e) return ctx.reply('No event right now. Watch the club announcements!');
     const p = await getPlayer(e.id, me.id);
-
-    if (e.status === 'open') {
-      if (p) return ctx.reply(`✅ You are in "${e.name}". Wait for the admin to start it, then send /event again.`);
+    if (!p) {
       return ctx.reply(
-        `🎯 <b>${esc(e.name)}</b>\n\nA hidden person from the club is waiting for you. Solve the puzzles for your course to learn who they are, then go and meet them.\n\n` +
+        `🎯 <b>${esc(e.name)}</b> is LIVE\n\nA hidden person from the club is waiting for you. Solve the puzzles for your course to learn who they are, then go and meet them.\n\n` +
           `You will only be paired with someone of your own gender. If you join, the person who solves their puzzle will see your name and batch.`,
-        { ...H, reply_markup: new InlineKeyboard().text('Join the event', `ev:j:${e.id}`) },
+        { ...H, reply_markup: new InlineKeyboard().text('🎮 Join and play now', `ev:j:${e.id}`) },
       );
     }
-    // live
-    if (!p) return ctx.reply(`"${e.name}" has already started. Joining is closed. Next time!`);
-    if (!p.targetId) return ctx.reply('Sorry, nobody else of your group joined, so there is no partner for you this time.');
     if (p.finishedAt) return showReveal(ctx, me, e, p);
     await openAnswerWindow(p.id);
     return ctx.reply(puzzleText(e, p), H);
@@ -113,20 +116,51 @@ export function registerEventPlay(bot: Bot<Ctx>) {
   bot.command('event', openEvent);
   bot.hears(MENU.event, openEvent); // the "🎯 Event game" button under the chat box
 
+  // Everyone you found so far (the same list the app shows in Profile, under Friends).
+  bot.command('meet', async (ctx) => {
+    const rows = await meetups(ctx.student!);
+    if (!rows.length) return ctx.reply('You have not found anyone yet. Solve an event game with /event to reveal someone.');
+    return ctx.reply(`🤝 <b>People you can meet</b>\n${rows.map((r) => `• ${esc(r.name)} (batch ${r.batchYear} E.C.) · ${esc(r.eventName)}`).join('\n')}`, H);
+  });
+
+  // Another round: a new hidden person and a fresh puzzle set.
+  bot.callbackQuery('ev:n', async (ctx) => {
+    const r = await nextRound(ctx.student!);
+    if (r.kind !== 'started') {
+      return ctx.answerCallbackQuery({
+        text: r.kind === 'nobody_left' ? 'You have met everyone who joined so far. Try again when more people join.' : 'Finish your current puzzle first.',
+        show_alert: true,
+      });
+    }
+    await ctx.answerCallbackQuery({ text: 'New person, new puzzle!' });
+    const e = await currentEvent();
+    if (e) await ctx.reply(puzzleText(e, r.player), H);
+  });
+
   bot.callbackQuery(/^ev:j:(\d+)$/, async (ctx) => {
     const me = ctx.student!;
     const e = await currentEvent();
     if (!e || e.id !== Number(ctx.match[1])) return ctx.answerCallbackQuery({ text: 'This event is over.' });
     const r = await join(me, e);
     const msg: Record<string, string> = {
-      joined: "You're in! Wait for the admin to start, then send /event.",
-      already: "You've already joined.",
-      closed: 'Joining is closed.',
+      joined: "You're in! Good luck 🍀",
+      already: "You've already joined. Send /event to see your puzzle.",
+      closed: 'This event is over.',
       no_context: 'Choose your course first with /context, then tap Join again.',
       inactive: 'Your account is not active yet.',
     };
-    await ctx.answerCallbackQuery({ text: msg[r]! });
-    if (r === 'joined') await ctx.editMessageText(`✅ You joined "${e.name}". Wait for the admin to start it, then send /event.`).catch(() => {});
+    await ctx.answerCallbackQuery({ text: msg[r.kind]! });
+    if (r.kind !== 'joined') return;
+
+    await ctx.editMessageText(`✅ You joined "${e.name}".`).catch(() => {});
+    await ctx.reply(puzzleText(e, r.player), H); // the game starts right now
+
+    // Players who had already finished but had nobody to find: their person has arrived.
+    for (const m of await revealsForMatched(r.matched)) {
+      void ctx.api
+        .sendMessage(m.telegramId, `🎉 <b>Your hidden person has arrived!</b>\n\n${revealText(m.name, m.batchYear, e.meetNote)}`, H)
+        .catch(() => {});
+    }
   });
 }
 
@@ -146,7 +180,7 @@ export function registerEventAnswers(bot: Bot<Ctx>) {
     }
     await showReveal(ctx, me, e, r.player);
     // Tell the hidden person that someone is looking for them (never who).
-    const t = await revealTarget(me, r.player);
+    const t = r.player.targetId ? await revealTarget(me, r.player) : null;
     if (t) {
       void ctx.api
         .sendMessage(t.telegramId, foundText(e))

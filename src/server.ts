@@ -68,8 +68,8 @@ export async function createServer(bot: Bot<Ctx>) {
     const [existing] = await db.select({ id: students.id }).from(students).where(eq(students.telegramId, user.id));
     if (existing) return reply.code(409).send({ error: 'You are already registered.' });
 
-    // QR sign-ups are instant (unless REQUIRE_APPROVAL); sign-ups without a QR always wait for an admin.
-    const status = !invite || config.REQUIRE_APPROVAL ? 'pending' : 'active';
+    // Every new member is active at once: there is no admin approval step any more.
+    const status = 'active' as const;
     try {
       await db.transaction(async (tx) => {
         if (invite && !(await consumeInvite(tx, invite.id))) throw new Error('invite_exhausted');
@@ -93,21 +93,12 @@ export async function createServer(bot: Bot<Ctx>) {
       return reply.code(500).send({ error: 'Something went wrong. Try again.' });
     }
 
-    if (status === 'pending') {
-      const text = `🆕 New sign-up waiting: ${body.data.fullName} · batch ${body.data.batchYear} · ${body.data.gender === 'male' ? 'M' : 'F'}\nUse /pending to approve or reject.`;
-      void listAdmins()
-        .then((a) => new Set([...a.owners, ...a.added.map((x) => x.telegramId)]))
-        .then((ids) => Promise.all([...ids].map((id) => bot.api.sendMessage(id, text).catch(() => {}))))
-        .catch(() => {});
-    }
     // Fire-and-forget: the student is already registered, so never block the response on Telegram.
     void bot.api
       .sendMessage(
         user.id,
-        status === 'active'
-          ? '🎉 You are in! Use /context to choose what to learn, then /next for your first question. /help for the guide.'
-          : '✅ Sign-up received. An admin will approve you soon.',
-        status === 'active' ? { reply_markup: mainMenu } : undefined,
+        '🎉 You are in! Use /context to choose what to learn, then /next for your first question. /help for the guide.',
+        { reply_markup: mainMenu },
       )
       .catch((e) => req.log.warn({ err: e }, 'welcome DM failed'));
     return { ok: true, status };

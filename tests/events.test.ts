@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { caesar, FALLBACK_GAME, GAMES, gameFor, isCorrect, promptBlocks, puzzlesFor, ring, rng, STAGES, vigenere } from '../src/services/eventPuzzles.js';
+import { caesar, FALLBACK_GAME, GAMES, gameFor, isCorrect, pickTarget, promptBlocks, puzzlesFor, ring, rng, STAGES, vigenere } from '../src/services/eventPuzzles.js';
 
 const strip = (s: string) => s.replace(/<[^>]+>/g, '');
 const run = (code: string) => {
@@ -120,4 +120,39 @@ describe('game registry (checks EVERY registered game, including ones you add la
       }
     });
   }
+});
+
+describe('live pairing (no minimum number of players)', () => {
+  it('a lone player has nobody to look for yet', () => {
+    expect(pickTarget([])).toBeUndefined();
+  });
+  it('prefers the player that the fewest people look for', () => {
+    const c = [
+      { studentId: 1, lookedForBy: 2 },
+      { studentId: 2, lookedForBy: 0 },
+      { studentId: 3, lookedForBy: 1 },
+    ];
+    for (let i = 1; i <= 50; i++) expect(pickTarget(c, rng(i))!.studentId).toBe(2);
+  });
+  it('works for any number of joiners, one after another, and nobody looks for themselves', () => {
+    for (let n = 1; n <= 40; n++) {
+      const r = rng(n);
+      const players: { studentId: number; lookedForBy: number; target?: number }[] = [];
+      for (let id = 1; id <= n; id++) {
+        const t = pickTarget(players, r);
+        const me = { studentId: id, lookedForBy: 0, target: t?.studentId };
+        if (t) t.lookedForBy++;
+        for (const w of players) if (w.target === undefined) { w.target = id; me.lookedForBy++; } // waiting players find the newcomer
+        players.push(me);
+      }
+      for (const p of players) {
+        if (n === 1) expect(p.target).toBeUndefined();
+        else {
+          expect(p.target).toBeDefined();
+          expect(p.target).not.toBe(p.studentId);
+        }
+      }
+      expect(Math.max(...players.map((p) => p.lookedForBy))).toBeLessThanOrEqual(2);
+    }
+  });
 });

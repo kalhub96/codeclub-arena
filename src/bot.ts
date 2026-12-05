@@ -97,6 +97,16 @@ export function createBot() {
     return ctx.reply(`Approved ${s.fullName}.`);
   });
 
+  // One-time clean-up: everyone who signed up while approval was still required becomes active and is told.
+  bot.command('approveall', async (ctx) => {
+    if (!ctx.from || !(await isAdmin(ctx.from.id))) return;
+    const rows = await db.update(students).set({ status: 'active' }).where(eq(students.status, 'pending')).returning({ telegramId: students.telegramId });
+    for (const r of rows) {
+      await bot.api.sendMessage(r.telegramId, '✅ You are in! Use /context to pick what to learn.', { reply_markup: mainMenu }).catch(() => {});
+    }
+    return ctx.reply(rows.length ? `Approved ${rows.length} waiting member(s).` : 'Nobody was waiting.');
+  });
+
   // Pending sign-ups (people who joined without the QR code): approve or reject with buttons.
   const pendingCard = (s: Student) =>
     `${esc(s.fullName)} · batch ${s.batchYear} E.C. · ${s.gender === 'male' ? 'M' : 'F'}${s.username ? ` · @${esc(s.username)}` : ''}\nID: <code>${s.telegramId}</code>`;

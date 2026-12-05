@@ -145,11 +145,12 @@ Supabase DB into the VPS database (or start fresh), then follow the VPS steps ab
 ## Admin flow
 1. Message the bot `/qr` → get the club QR image (valid 7 days, 500 uses). `/qr new` revokes old codes.
 2. Students scan it → bot → **Complete sign-up** (Mini App) → game unlocks.
-3. **Sign-up without the QR code:** anyone who opens the bot and sends `/start` gets a **Sign up** button. Those
-   sign-ups wait as `pending`; admins are notified and use `/pending` (Approve / Reject buttons) or
-   `/approve <telegram_id>`. Set `OPEN_SIGNUP=false` in `.env` to allow QR sign-ups only.
-4. `REQUIRE_APPROVAL=true` also puts QR sign-ups in `pending`.
-5. `/stats` shows active/pending students and approved question pools.
+3. **Sign-up without the QR code:** anyone who opens the bot and sends `/start` gets a **Sign up** button. There is
+   **no approval step**: every new member is active the moment they finish sign-up. Set `OPEN_SIGNUP=false` in `.env`
+   to allow QR sign-ups only.
+4. `/approveall` is a one-time clean-up for people who signed up while approval was still required (it activates and
+   notifies them). `/pending` and `/approve <telegram_id>` still exist for those old cases.
+5. `/stats` shows active students and approved question pools.
 
 ## Mini App (the game UI)
 Opens inside Telegram at `/app` (button "Open app" in the keyboard, plus the chat Menu button "Play").
@@ -209,12 +210,13 @@ No `PUBLIC_URL` → long polling (the sign-up Mini App then cannot open; Telegra
 
 ## Event game (hidden person)
 Admin flow (admins only):
-1. `/newevent Friday Code Hunt` opens the event. `/eventnote Cafeteria, 4:00 PM` sets where and when to meet.
-2. Tell the club to send `/event` to the bot and tap **Join** (they must have chosen a course with /context).
-3. `/eventstats` shows counts per gender. `/startevent` pairs everyone and closes joining. `/endevent` finishes it.
+1. `/newevent Friday Code Hunt` creates the event and it is **live immediately**. There is no minimum number of players and nothing to start. `/eventnote Cafeteria, 4:00 PM` sets where and when to meet.
+2. Tell the club to send `/event` to the bot or open the Event tab in the app, then tap **Join and play now** (they must have chosen a course with /context). Students can join at any time until you finish the event.
+3. `/eventstats` shows counts per gender (joined, paired, waiting for a partner, finished). `/endevent` finishes it. (`/startevent` is only for old two-step events.)
 
 How it works:
-- **Gender rule:** pairing runs separately inside each gender (a ring: everyone is someone's target exactly once). Nobody is ever paired across genders; the reveal checks it again. A person alone in their gender gets no partner.
+- **Gender rule:** the hidden person is always picked among players of the SAME gender (`visiblePeers`); the reveal checks it again. Each new player looks for the same-gender player that the fewest people look for so far, under a Postgres advisory lock so simultaneous joins are safe.
+- **Alone in your gender?** You can still play right away. If you finish before anyone of your gender joins, you are told to wait, and the reveal is sent to you the moment someone joins.
 - **Puzzles follow the course:** Cyber = Caesar, Base64, Vigenère decryption; Full Stack = predict the JavaScript output; AI = sequence, tiny linear model, accuracy. Three stages, unlimited tries (2 second pause between tries).
 - Finishing stage 3 reveals the target's name and batch plus the meet-up note. The target gets a message that someone is looking for them (never who).
 - Joining is consent: the join screen says the solver will see the player's name and batch.
@@ -222,3 +224,16 @@ How it works:
 - **Adding a game for a new course:** see [docs/ADD-A-GAME.md](docs/ADD-A-GAME.md). One function plus one line in the `GAMES` list; games can have any number of stages.
 - Answer state is stored in the database, so it works on Vercel.
 - After deploying, run the migration against your database once: `node --env-file=.env --import tsx src/db/migrate.ts`, then `setup-telegram` to publish the new `/event` command.
+
+
+## Event game: more rounds and "People you can meet"
+- After a player finds their hidden person they can tap **Find another person** (bot button or Mini App) for a NEW person of the same gender, never someone already found, with a fresh puzzle set. There is no limit on rounds; when nobody new is left they are told to check back as more people join.
+- Everyone a player has found is listed in the Mini App under **Profile, under Friends, "People you can meet"** (with an **Add friend** button) and in the bot with `/meet`. Only same-gender people are ever listed.
+- This needs **migration 0004** (one new column, `event_players.met`). Run `npm run db:migrate` once after deploying.
+
+## Question bank: 600+ extra questions
+`data/questions/generated.json` holds 608 extra questions for all 16 languages (difficulty 1-4).
+- Every code question (Python, JavaScript, Node.js, Bash, SQL, NumPy/Pandas, Cryptography, Networking, Python for Security) was answered by **really running the code** (python3, node, bash, sqlite3), so the answer key cannot be wrong; the wrong options are the real outputs of slightly broken copies of the code.
+- The other questions come from reviewed concept tables (HTML, CSS, React, TypeScript, Web Security, ML, DL).
+- **Randomness:** numbers, words, scripts and option order are random from a seed. `npm run questions:generate -- --seed 8` writes a different set (new numbers, new variants); questions are served randomly per student and each student sees the answer options in their own order.
+- Load them: `npm run questions:import` (upserts by `external_id`, safe to re-run). Each seed uses its own ids (`gen7-...`), so different seeds add MORE questions instead of replacing.

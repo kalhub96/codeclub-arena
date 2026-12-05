@@ -118,6 +118,14 @@ export function puzzlesFor(trackName: string, seed: number): EventPuzzle[] {
 export const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ').replace(/^["'`]+|["'`]+$/g, '');
 export const isCorrect = (given: string, answer: string) => normalize(given) === normalize(answer);
 
+/** Who should a new player look for? The same-gender player that the fewest people look for so far (random on ties). */
+export function pickTarget<T extends { studentId: number; lookedForBy: number }>(candidates: readonly T[], r: R = Math.random): T | undefined {
+  if (!candidates.length) return undefined;
+  const min = Math.min(...candidates.map((c) => c.lookedForBy));
+  const best = candidates.filter((c) => c.lookedForBy === min);
+  return best[Math.floor(r() * best.length)];
+}
+
 /** Same-gender ring: everyone is someone's target exactly once, nobody gets themselves. Needs 2+ people. */
 export function ring<T>(ids: readonly T[], r: R = Math.random): Map<T, T> {
   const out = new Map<T, T>();

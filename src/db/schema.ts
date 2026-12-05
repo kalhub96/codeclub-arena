@@ -191,6 +191,8 @@ export const eventPlayers = pgTable(
     targetId: integer('target_id').references(() => students.id),
     stage: integer('stage').notNull().default(0),
     puzzles: jsonb('puzzles').$type<EventPuzzle[]>().notNull().default([]),
+    /** Every hidden person this player has found so far (one entry per finished round). */
+    met: jsonb('met').$type<{ targetId: number; at: string }[]>().notNull().default([]),
     awaitingUntil: timestamp('awaiting_until', { withTimezone: true }),
     lastTryAt: timestamp('last_try_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),

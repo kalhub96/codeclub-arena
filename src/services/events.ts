@@ -1,8 +1,8 @@
-import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { eventPlayers, events, languages, students, tracks, type EventPuzzle, type Student } from '../db/schema.js';
 import { visiblePeers } from '../db/visibility.js';
-import { isCorrect, promptBlocks, puzzlesFor, ring, STAGES, type PromptBlock } from './eventPuzzles.js';
+import { isCorrect, pickTarget, promptBlocks, puzzlesFor, STAGES, type PromptBlock } from './eventPuzzles.js';
 
 export const ANSWER_WINDOW_MS = 30 * 60_000;
 export const TRY_COOLDOWN_MS = 2000;
@@ -18,7 +18,11 @@ export async function currentEvent(): Promise<EventRow | null> {
 
 export async function createEvent(name: string, by: number): Promise<{ event: EventRow } | { error: string }> {
   if (await currentEvent()) return { error: 'There is already an event running. Finish it with /endevent first.' };
-  const [event] = await db.insert(events).values({ name: name.trim().slice(0, 80), createdBy: by }).returning();
+  // Live from the first second: there is no minimum number of players and no start step.
+  const [event] = await db
+    .insert(events)
+    .values({ name: name.trim().slice(0, 80), createdBy: by, status: 'live', startedAt: new Date() })
+    .returning();
   return { event: event! };
 }
 
@@ -41,60 +45,96 @@ export async function trackOf(s: Student): Promise<{ id: number; name: string } 
 
 export async function getPlayer(eventId: number, studentId: number): Promise<PlayerRow | null> {
   const [p] = await db.select().from(eventPlayers).where(and(eq(eventPlayers.eventId, eventId), eq(eventPlayers.studentId, studentId)));
-  return p ?? null;
+  if (!p) return null;
+  if (p.puzzles.length) return p;
+  // A player who joined under the old two-step flow has no puzzles yet: create them now.
+  const [t] = await db.select({ name: tracks.name }).from(tracks).where(eq(tracks.id, p.trackId));
+  const [u] = await db
+    .update(eventPlayers)
+    .set({ puzzles: puzzlesFor(t?.name ?? '', eventId * 1_000_003 + studentId) })
+    .where(eq(eventPlayers.id, p.id))
+    .returning();
+  return u ?? p;
 }
 
-export type JoinResult = 'joined' | 'already' | 'closed' | 'no_context' | 'inactive';
-
-export async function join(me: Student, event: EventRow): Promise<JoinResult> {
-  if (me.status !== 'active') return 'inactive';
-  if (event.status !== 'open') return 'closed';
-  const track = await trackOf(me);
-  if (!track) return 'no_context';
-  const r = await db
-    .insert(eventPlayers)
-    .values({ eventId: event.id, studentId: me.id, trackId: track.id })
-    .onConflictDoNothing()
-    .returning({ id: eventPlayers.id });
-  return r.length ? 'joined' : 'already';
-}
-
-export type StartResult =
-  | { error: string }
-  | { ok: true; matched: { male: number; female: number }; alone: number };
+export type JoinResult =
+  | { kind: 'closed' | 'no_context' | 'inactive' | 'already' }
+  | {
+      kind: 'joined';
+      player: PlayerRow;
+      /** Players who were waiting for a same-gender partner and now look for the newcomer. */
+      matched: { student: Student; player: PlayerRow }[];
+    };
 
 /**
- * Pairs players and creates their puzzles. THE GENDER RULE: pairing happens separately inside each gender,
- * so a person's target is always of their own gender. A person alone in their group gets no target.
+ * Joining starts the game at once, however many people are in. THE GENDER RULE: the hidden person is always
+ * picked among players of the SAME gender (visiblePeers). The first player of a gender can play right away;
+ * their person is the next same-gender player who joins. An advisory lock keeps simultaneous joins safe.
  */
-export async function startEvent(event: EventRow): Promise<StartResult> {
-  if (event.status !== 'open') return { error: 'This event is already live or finished.' };
-  const rows = await db
-    .select({ p: eventPlayers, gender: students.gender, track: tracks.name })
-    .from(eventPlayers)
-    .innerJoin(students, eq(students.id, eventPlayers.studentId))
-    .innerJoin(tracks, eq(tracks.id, eventPlayers.trackId))
-    .where(and(eq(eventPlayers.eventId, event.id), eq(students.status, 'active')));
+export async function join(me: Student, event: EventRow): Promise<JoinResult> {
+  if (me.status !== 'active') return { kind: 'inactive' };
+  if (event.status === 'ended') return { kind: 'closed' };
+  const track = await trackOf(me);
+  if (!track) return { kind: 'no_context' };
 
-  const matched = { male: 0, female: 0 };
-  const plan: { id: number; targetId: number; puzzles: EventPuzzle[] }[] = [];
-  for (const g of ['male', 'female'] as const) {
-    const group = rows.filter((r) => r.gender === g);
-    const pairs = ring(group.map((r) => r.p.studentId));
-    for (const r of group) {
-      const target = pairs.get(r.p.studentId);
-      if (target === undefined) continue;
-      plan.push({ id: r.p.id, targetId: target, puzzles: puzzlesFor(r.track, event.id * 1_000_003 + r.p.studentId) });
-      matched[g]++;
+  return db.transaction(async (tx): Promise<JoinResult> => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${event.id})`);
+    // Events created by the older two-step flow are still "open": the first join makes them live.
+    if (event.status === 'open') await tx.update(events).set({ status: 'live', startedAt: new Date() }).where(eq(events.id, event.id));
+
+    const [mine] = await tx
+      .select({ id: eventPlayers.id })
+      .from(eventPlayers)
+      .where(and(eq(eventPlayers.eventId, event.id), eq(eventPlayers.studentId, me.id)));
+    if (mine) return { kind: 'already' };
+
+    const others = await tx
+      .select({ p: eventPlayers, student: students })
+      .from(eventPlayers)
+      .innerJoin(students, eq(students.id, eventPlayers.studentId))
+      .where(and(eq(eventPlayers.eventId, event.id), visiblePeers(me)));
+    const lookedFor = new Map<number, number>();
+    for (const o of others) if (o.p.targetId) lookedFor.set(o.p.targetId, (lookedFor.get(o.p.targetId) ?? 0) + 1);
+    const target = pickTarget(others.map((o) => ({ studentId: o.p.studentId, lookedForBy: lookedFor.get(o.p.studentId) ?? 0 })));
+
+    const [player] = await tx
+      .insert(eventPlayers)
+      .values({
+        eventId: event.id,
+        studentId: me.id,
+        trackId: track.id,
+        targetId: target?.studentId ?? null,
+        puzzles: puzzlesFor(track.name, event.id * 1_000_003 + me.id),
+        awaitingUntil: new Date(Date.now() + ANSWER_WINDOW_MS),
+      })
+      .returning();
+
+    const matched: { student: Student; player: PlayerRow }[] = [];
+    for (const o of others.filter((x) => !x.p.targetId)) {
+      const met = o.p.finishedAt ? [...o.p.met, { targetId: me.id, at: new Date().toISOString() }] : o.p.met; // already finished: this is their meet-up
+      const [u] = await tx.update(eventPlayers).set({ targetId: me.id, met }).where(eq(eventPlayers.id, o.p.id)).returning();
+      if (u) matched.push({ student: o.student, player: u });
     }
-  }
-  if (!plan.length) return { error: 'Not enough players yet. Each gender needs at least 2 players.' };
-
-  await db.transaction(async (tx) => {
-    for (const x of plan) await tx.update(eventPlayers).set({ targetId: x.targetId, puzzles: x.puzzles }).where(eq(eventPlayers.id, x.id));
-    await tx.update(events).set({ status: 'live', startedAt: new Date() }).where(eq(events.id, event.id));
+    return { kind: 'joined', player: player!, matched };
   });
-  return { ok: true, matched, alone: rows.length - plan.length };
+}
+
+/** Only for old two-step events that are still "open": makes them live. New events are live from the start. */
+export async function startEvent(event: EventRow): Promise<{ ok: true } | { error: string }> {
+  if (event.status !== 'open') return { error: 'This event is already live.' };
+  await db.update(events).set({ status: 'live', startedAt: new Date() }).where(eq(events.id, event.id));
+  return { ok: true };
+}
+
+/** Tell players who finished while nobody was there to find that their person has arrived. */
+export async function revealsForMatched(matched: { student: Student; player: PlayerRow }[]) {
+  const out: { telegramId: number; name: string; batchYear: number }[] = [];
+  for (const m of matched) {
+    if (!m.player.finishedAt) continue;
+    const t = await revealTarget(m.student, m.player);
+    if (t) out.push({ telegramId: m.student.telegramId, name: t.name, batchYear: t.batchYear });
+  }
+  return out;
 }
 
 export async function endEvent(): Promise<EventRow | null> {
@@ -112,6 +152,7 @@ export async function eventStats(event: EventRow) {
       joined: sql<number>`count(*)::int`,
       paired: sql<number>`count(${eventPlayers.targetId})::int`,
       finished: sql<number>`count(${eventPlayers.finishedAt})::int`,
+      waiting: sql<number>`count(*) filter (where ${eventPlayers.targetId} is null)::int`,
     })
     .from(eventPlayers)
     .innerJoin(students, eq(students.id, eventPlayers.studentId))
@@ -157,7 +198,7 @@ export async function submitAnswer(me: Student, text: string, opts: { open?: boo
   if (!event || event.status !== 'live') return { kind: 'none' };
   const p = await getPlayer(event.id, me.id);
   const now = Date.now();
-  if (!p || !p.targetId || p.finishedAt) return { kind: 'none' };
+  if (!p || p.finishedAt) return { kind: 'none' };
   if (!opts.open && (!p.awaitingUntil || p.awaitingUntil.getTime() < now)) return { kind: 'none' };
   if (p.lastTryAt && now - p.lastTryAt.getTime() < TRY_COOLDOWN_MS) return { kind: 'slow' };
 
@@ -169,11 +210,79 @@ export async function submitAnswer(me: Student, text: string, opts: { open?: boo
   const done = stage >= p.puzzles.length; // a game can have any number of stages
   const [u] = await db
     .update(eventPlayers)
-    .set(done ? { stage, finishedAt: new Date(), awaitingUntil: null } : { stage, awaitingUntil: new Date(now + ANSWER_WINDOW_MS) })
+    .set(
+      done
+        ? { stage, finishedAt: new Date(), awaitingUntil: null, met: p.targetId ? [...p.met, { targetId: p.targetId, at: new Date().toISOString() }] : p.met }
+        : { stage, awaitingUntil: new Date(now + ANSWER_WINDOW_MS) },
+    )
     .where(and(eq(eventPlayers.id, p.id), eq(eventPlayers.stage, p.stage))) // a double tap cannot skip a stage
     .returning();
   if (!u) return { kind: 'wrong' };
   return done ? { kind: 'done', player: u } : { kind: 'next', player: u };
+}
+
+export type NextRound = { kind: 'started'; player: PlayerRow } | { kind: 'not_finished' | 'no_event' | 'nobody_left' };
+
+/**
+ * Another round: a NEW hidden person of the same gender (never someone already found) and a fresh puzzle set.
+ * Only possible once the current round is finished and its person was revealed.
+ */
+export async function nextRound(me: Student): Promise<NextRound> {
+  const event = await currentEvent();
+  if (!event || event.status === 'ended') return { kind: 'no_event' };
+  const track = await trackOf(me);
+  if (!track) return { kind: 'no_event' };
+  return db.transaction(async (tx): Promise<NextRound> => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${event.id})`);
+    const [p] = await tx.select().from(eventPlayers).where(and(eq(eventPlayers.eventId, event.id), eq(eventPlayers.studentId, me.id)));
+    if (!p || !p.finishedAt || !p.targetId) return { kind: 'not_finished' };
+
+    const pool = await tx
+      .select({ studentId: eventPlayers.studentId })
+      .from(eventPlayers)
+      .innerJoin(students, eq(students.id, eventPlayers.studentId))
+      .where(and(eq(eventPlayers.eventId, event.id), visiblePeers(me))); // THE GENDER RULE: same gender only
+    const metIds = new Set(p.met.map((m) => m.targetId));
+    const all = await tx.select({ targetId: eventPlayers.targetId }).from(eventPlayers).where(eq(eventPlayers.eventId, event.id));
+    const lookedFor = new Map<number, number>();
+    for (const a of all) if (a.targetId) lookedFor.set(a.targetId, (lookedFor.get(a.targetId) ?? 0) + 1);
+    const target = pickTarget(pool.filter((c) => !metIds.has(c.studentId)).map((c) => ({ studentId: c.studentId, lookedForBy: lookedFor.get(c.studentId) ?? 0 })));
+    if (!target) return { kind: 'nobody_left' };
+
+    const [u] = await tx
+      .update(eventPlayers)
+      .set({
+        targetId: target.studentId,
+        stage: 0,
+        finishedAt: null,
+        lastTryAt: null,
+        puzzles: puzzlesFor(track.name, event.id * 1_000_003 + me.id + p.met.length * 7919),
+        awaitingUntil: new Date(Date.now() + ANSWER_WINDOW_MS),
+      })
+      .where(eq(eventPlayers.id, p.id))
+      .returning();
+    return { kind: 'started', player: u! };
+  });
+}
+
+/** Everyone this student has found in any event, newest first. THE GENDER RULE: only same-gender people are ever listed. */
+export async function meetups(me: Student) {
+  const rows = await db
+    .select({ met: eventPlayers.met, eventName: events.name })
+    .from(eventPlayers)
+    .innerJoin(events, eq(events.id, eventPlayers.eventId))
+    .where(eq(eventPlayers.studentId, me.id));
+  const flat = rows.flatMap((r) => r.met.map((m) => ({ ...m, eventName: r.eventName })));
+  if (!flat.length) return [];
+  const peers = await db
+    .select({ id: students.id, name: students.fullName, batchYear: students.batchYear })
+    .from(students)
+    .where(and(inArray(students.id, [...new Set(flat.map((m) => m.targetId))]), visiblePeers(me)));
+  const byId = new Map(peers.map((p) => [p.id, p]));
+  return flat
+    .filter((m) => byId.has(m.targetId))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .map((m) => ({ id: m.targetId, name: byId.get(m.targetId)!.name, batchYear: byId.get(m.targetId)!.batchYear, at: m.at, eventName: m.eventName }));
 }
 
 export const foundText = (e: EventRow) =>
@@ -182,11 +291,13 @@ export const foundText = (e: EventRow) =>
 export type EventView = {
   event: { id: number; name: string; status: 'open' | 'live' | 'ended'; meetNote: string };
   total: number;
-  state: 'join' | 'waiting' | 'closed' | 'no_partner' | 'play' | 'done';
+  state: 'join' | 'no_partner' | 'play' | 'done';
   stage?: number;
   title?: string;
   blocks?: PromptBlock[];
   reveal?: { name: string; batchYear: number } | null;
+  round?: number; // which round the player is in (play)
+  rounds?: number; // how many people the player has found so far (done)
 };
 
 /** Everything the Mini App needs to draw the event screen. The puzzle answer is never included. */
@@ -195,16 +306,15 @@ export async function eventView(me: Student, opts: { openWindow?: boolean } = {}
   if (!e) return null;
   const base = { event: { id: e.id, name: e.name, status: e.status, meetNote: e.meetNote }, total: STAGES };
   const p = await getPlayer(e.id, me.id);
-  if (e.status === 'open') return { ...base, state: p ? 'waiting' : 'join' };
-  if (!p) return { ...base, state: 'closed' };
-  if (!p.targetId) return { ...base, state: 'no_partner' };
+  if (!p) return { ...base, state: 'join' };
   if (p.finishedAt) {
+    if (!p.targetId) return { ...base, state: 'no_partner' }; // solved it, but nobody else of the group has joined yet
     const t = await revealTarget(me, p);
-    return { ...base, state: 'done', reveal: t ? { name: t.name, batchYear: t.batchYear } : null };
+    return { ...base, state: 'done', rounds: p.met.length, reveal: t ? { name: t.name, batchYear: t.batchYear } : null };
   }
   if (opts.openWindow) await openAnswerWindow(p.id);
   const z = p.puzzles[p.stage]!;
-  return { ...base, total: p.puzzles.length, state: 'play', stage: p.stage + 1, title: z.title, blocks: promptBlocks(z.prompt) };
+  return { ...base, total: p.puzzles.length, round: p.met.length + 1, state: 'play', stage: p.stage + 1, title: z.title, blocks: promptBlocks(z.prompt) };
 }
 
 /** Small summary for the home banner. */

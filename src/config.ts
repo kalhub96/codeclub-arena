@@ -19,11 +19,7 @@ const schema = z.object({
     .string()
     .optional()
     .transform((v) => (v ? v.replace(/\/+$/, '') : undefined)),
-  REQUIRE_APPROVAL: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((v) => v === 'true'),
-  // Sign-up without a QR code (someone just opens the bot). They wait in "pending" until an admin approves.
+  // Sign-up without a QR code (someone just opens the bot). They are active at once, like QR sign-ups.
   OPEN_SIGNUP: z
     .enum(['true', 'false'])
     .default('true')

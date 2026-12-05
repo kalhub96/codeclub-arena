@@ -23,7 +23,7 @@ import {
   suggestions,
   type Notify,
 } from './services/friends.js';
-import { currentEvent, eventBrief, eventView, foundText, join as joinEvent, revealTarget, submitAnswer as submitEventAnswer } from './services/events.js';
+import { currentEvent, eventBrief, eventView, foundText, join as joinEvent, meetups, nextRound, revealsForMatched, revealTarget, submitAnswer as submitEventAnswer } from './services/events.js';
 import { cooldown, seededShuffle } from './util.js';
 
 declare module 'fastify' {
@@ -301,15 +301,31 @@ export async function registerApi(app: FastifyInstance, notify: Notify) {
         const e = await currentEvent();
         if (!e) return { result: 'closed', view: null };
         const result = await joinEvent(s, e);
-        return { result, view: await eventView(s) };
+        if (result.kind === 'joined') {
+          // Players who had already finished but had nobody to find: their person has arrived.
+          for (const r of await revealsForMatched(result.matched)) {
+            notify(r.telegramId, `🎉 Your hidden person has arrived!\n\nYour person is ${r.name} (batch ${r.batchYear} E.C.).${e.meetNote ? `\n📍 ${e.meetNote}` : ''}\n\nGo and find them. Say hi! 👋`);
+          }
+        }
+        return { result: result.kind, view: await eventView(s, { openWindow: true }) };
       });
+
+      // Another round: a new hidden person (never someone already found) and new puzzles.
+      api.post('/event/next', async (req) => {
+        const s = req.student!;
+        const r = await nextRound(s);
+        return { result: r.kind, view: await eventView(s, { openWindow: true }) };
+      });
+
+      // Everyone the student has found so far (same gender only).
+      api.get('/meetups', async (req) => ({ rows: await meetups(req.student!) }));
 
       api.post('/event/answer', async (req, reply) => {
         const body = z.object({ answer: z.string().trim().min(1).max(120) }).safeParse(req.body);
         if (!body.success) return bad(reply);
         const s = req.student!;
         const r = await submitEventAnswer(s, body.data.answer, { open: true });
-        if (r.kind === 'done') {
+        if (r.kind === 'done' && r.player.targetId) {
           // Tell the hidden person that someone is looking for them (never who).
           const e = await currentEvent();
           const t = await revealTarget(s, r.player);
