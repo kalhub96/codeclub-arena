@@ -293,12 +293,12 @@ function overlayEl() {
 // ---------- event game (hidden person) ----------
 function eventCard() {
   const e = S.me.event;
-  if (!e || (e.status === 'live' && !e.joined)) return null;
-  const line = e.status === 'open'
-    ? (e.joined ? "You're in. Waiting for the admin to start." : 'A hidden person is waiting. Tap to join.')
-    : (e.finished ? 'You found them. See who it is.' : 'It is live. Solve your puzzle to find your person.');
+  if (!e) return null;
+  const line = !e.joined
+    ? 'A hidden person is waiting. Tap to join and play now.'
+    : (e.finished ? 'You solved it. See who it is.' : 'It is live. Solve your puzzle to find your person.');
   return h('button', { class: 'card tap evcard', onclick: openEvent },
-    h('div', { class: 'card-head' }, h('h3', { class: 'sub' }, '🎯 ' + e.name), h('span', { class: 'tag' }, e.status === 'open' ? 'Open' : 'Live')),
+    h('div', { class: 'card-head' }, h('h3', { class: 'sub' }, '🎯 ' + e.name), h('span', { class: 'tag' }, 'Live')),
     h('p', { class: 'muted' }, line));
 }
 
@@ -319,6 +319,14 @@ function promptNode(blocks) {
 function eventScreen() {
   const v = S.ev;
   if (!v) return h('main', { class: 'screen' }, h('div', { class: 'skel' }), h('div', { class: 'skel' }));
+  if (v.failed) {
+    return h('main', { class: 'screen' }, h('div', { class: 'empty' },
+      h('h2', { class: 'title' }, "Couldn't load the game"),
+      h('p', null, v.setup
+        ? 'The event tables are not set up in the database yet. An admin must run the database migration (npm run db:migrate), then reopen this screen.'
+        : 'This is a problem on our side, not a missing game. Try again in a moment. If it keeps happening, tell an admin.'),
+      h('button', { class: 'btn primary', onclick: () => { S.ev = null; render(); loadEvent(); } }, 'Try again')));
+  }
   if (v.none) {
     return h('main', { class: 'screen' }, h('div', { class: 'empty' },
       h('h2', { class: 'title' }, 'No game yet'),
@@ -332,25 +340,16 @@ function eventScreen() {
     return h('main', { class: 'screen' }, head,
       h('section', { class: 'card' },
         h('h3', { class: 'sub' }, 'Find your hidden person'),
-        h('p', null, 'Someone from the club is waiting for you. Solve 3 puzzles for your course to learn who it is, then go and meet them.'),
+        h('p', null, 'Someone from the club is waiting for you. Solve the puzzles for your course to learn who it is, then go and meet them.'),
         h('div', { class: 'note' }, h('b', null, 'Good to know'),
           h('span', null, 'You are only paired with someone of your own gender. If you join, the person who solves their puzzle sees your name and batch.')),
-        h('button', { class: 'btn primary block', disabled: S.busy, onclick: joinEventNow }, 'Join the event')));
-  }
-  if (v.state === 'waiting') {
-    return h('main', { class: 'screen' }, head,
-      h('div', { class: 'empty' }, h('h3', { class: 'sub' }, "You're in"),
-        h('p', null, 'Wait for the admin to start the event. Then open this screen again and your first puzzle is ready.'),
-        h('button', { class: 'btn ghost', onclick: loadEvent }, 'Check if it started')));
-  }
-  if (v.state === 'closed') {
-    return h('main', { class: 'screen' }, head,
-      h('div', { class: 'empty' }, h('h3', { class: 'sub' }, 'This event already started'), h('p', null, 'Joining is closed. Next time!')));
+        h('button', { class: 'btn primary block', disabled: S.busy, onclick: joinEventNow }, 'Join and play now')));
   }
   if (v.state === 'no_partner') {
     return h('main', { class: 'screen' }, head,
-      h('div', { class: 'empty' }, h('h3', { class: 'sub' }, 'No partner this time'),
-        h('p', null, 'Nobody else of your group joined, so there is no hidden person for you.')));
+      h('div', { class: 'empty' }, h('h3', { class: 'sub' }, 'You solved everything!'),
+        h('p', null, 'Nobody else of your group has joined yet, so your hidden person is not here yet. You will get a message in the bot the moment they join.'),
+        h('button', { class: 'btn ghost', onclick: loadEvent }, 'Check again')));
   }
   if (v.state === 'done') {
     const r = v.reveal;
@@ -625,7 +624,7 @@ async function openEvent() {
 }
 async function loadEvent() {
   try { const r = await api('/event'); S.ev = r.view || { none: true }; }
-  catch (e) { toast(msgFor(e)); S.ev = { none: true }; }
+  catch (e) { toast(msgFor(e)); S.ev = { failed: true, setup: e.code === 'event_setup_missing' }; }
   render();
 }
 async function joinEventNow() {
@@ -635,7 +634,7 @@ async function joinEventNow() {
     const r = await api('/event/join', {});
     if (r.result === 'no_context') { S.busy = false; toast('Choose a language first, then join.'); S.view = 'tab'; return go('learn'); }
     if (r.result === 'joined') { haptic('ok'); toast("You're in!"); }
-    else if (r.result === 'closed') toast('Joining is closed.');
+    else if (r.result === 'closed') toast('This event is over.');
     S.ev = r.view || { none: true };
     refreshMe();
   } catch (e) { toast(msgFor(e)); }
