@@ -32,6 +32,7 @@ const ICONS = {
   learn: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/>',
   play: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
   ranks: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/>',
+  event: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   flame: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/>',
@@ -320,9 +321,9 @@ function eventScreen() {
   if (!v) return h('main', { class: 'screen' }, h('div', { class: 'skel' }), h('div', { class: 'skel' }));
   if (v.none) {
     return h('main', { class: 'screen' }, h('div', { class: 'empty' },
-      h('h2', { class: 'title' }, 'No event right now'),
-      h('p', null, 'Watch the club announcements. When an event opens, it shows up on your home screen.'),
-      h('button', { class: 'btn primary', onclick: () => go('home') }, 'Back to home')));
+      h('h2', { class: 'title' }, 'No game yet'),
+      h('p', null, 'The club admins have not opened a game. Keep learning and check back soon.'),
+      h('button', { class: 'btn primary', onclick: () => go('learn') }, 'Go to Learn')));
   }
   const head = [h('h2', { class: 'title' }, '🎯 ' + v.event.name),
     v.event.meetNote ? h('p', { class: 'muted' }, '📍 ' + v.event.meetNote) : null];
@@ -538,6 +539,7 @@ function go(tab) {
   S.tab = tab;
   if (tab === 'learn') { S.learnTrack = null; loadCatalog(); }
   if (tab === 'ranks') loadRanks();
+  if (tab === 'event') { S.ev = null; S.evInput = ''; loadEvent(); }
   if (tab === 'profile') { S.sugg = null; loadFriends(); }
   if (tab === 'home' || tab === 'play' || tab === 'profile') refreshMe().then(render);
   haptic();
@@ -618,9 +620,8 @@ async function submitAnswer() {
 }
 
 async function openEvent() {
-  S.view = 'event'; S.ev = null; S.evInput = '';
-  haptic(); window.scrollTo(0, 0); render();
-  await loadEvent();
+  window.scrollTo(0, 0);
+  go('event');
 }
 async function loadEvent() {
   try { const r = await api('/event'); S.ev = r.view || { none: true }; }
@@ -663,7 +664,7 @@ async function savePrivacy(key) {
 }
 
 // ---------- render ----------
-const TABS = [['home', 'Home', 'home'], ['learn', 'Learn', 'learn'], ['play', 'Play', 'play'], ['ranks', 'Ranks', 'ranks'], ['profile', 'Profile', 'user']];
+const TABS = [['home', 'Home', 'home'], ['learn', 'Learn', 'learn'], ['play', 'Play', 'play'], ['ranks', 'Ranks', 'ranks'], ['event', 'Event', 'event'], ['profile', 'Profile', 'user']];
 
 function render() {
   if (S.gate) { root.replaceChildren(gateScreen(S.gate[0], S.gate[1], S.gate[2])); return; }
@@ -675,7 +676,7 @@ function render() {
   if (S.view === 'question') screen = questionScreen();
   else if (S.view === 'result') screen = resultScreen();
   else if (S.view === 'event') screen = eventScreen();
-  else screen = { home: homeScreen, learn: learnScreen, play: playScreen, ranks: ranksScreen, profile: profileScreen }[S.tab]();
+  else screen = { home: homeScreen, learn: learnScreen, play: playScreen, ranks: ranksScreen, event: eventScreen, profile: profileScreen }[S.tab]();
 
   const kids = [screen];
   if (S.view === 'tab') {
