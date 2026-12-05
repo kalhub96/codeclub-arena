@@ -283,12 +283,15 @@ export async function registerApi(app: FastifyInstance, notify: Notify) {
       });
 
       // ---------- Event game (hidden person) ----------
-      api.get('/event', async (req) => {
+      api.get('/event', async (req, reply) => {
         try {
           return { view: await eventView(req.student!, { openWindow: true }) };
         } catch (e) {
           // Most common cause: the events tables are missing because migration 0003 was not applied to this database.
           console.error('GET /event failed (is migration 0003 applied? run: npm run db:migrate)', e);
+          const err = e as { code?: string; cause?: { code?: string } };
+          // 42P01 = Postgres "table does not exist": the events migration was never applied to this database.
+          if ((err.code ?? err.cause?.code) === '42P01') return reply.code(503).send({ error: 'event_setup_missing' });
           throw e;
         }
       });
