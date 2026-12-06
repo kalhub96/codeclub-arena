@@ -7,7 +7,7 @@ import { db } from './db/client.js';
 import { languages, questions, students, tracks, type Student } from './db/schema.js';
 import { canUse, FEATURE_MIN_BADGE, type Feature } from './services/access.js';
 import { BADGES, badgeBandProgress, badgeForXp, levelForXp, xpToNextBadge } from './services/badges.js';
-import { answerQuestion, getLanguageXp, getQuestion, nextQuestion, useHint } from './services/questions.js';
+import { answerQuestion, getLanguageXp, getQuestion, nextQuestion, readWaitMs, useHint } from './services/questions.js';
 import { aheadBehind, leaderboard, myLanguageLevels, myRank, peersBehind, solvedCount } from './services/stats.js';
 import {
   correctCount,
@@ -156,6 +156,7 @@ export async function registerApi(app: FastifyInstance, notify: Notify) {
             xpReward: q.xpReward,
             options: order.map((i) => ({ idx: i, text: q.options[i]! })),
             attemptsLeft: 3 - sub.attempts,
+            readWaitMs: readWaitMs(q, sub.startedAt),
             hintsUsed: sub.hintsUsed,
             hintsTotal: Math.min(3, q.hints.length),
             hintsShown: q.hints.slice(0, sub.hintsUsed),
@@ -186,6 +187,7 @@ export async function registerApi(app: FastifyInstance, notify: Notify) {
         if (!cooldown(s.id, 1500)) return reply.code(429).send({ error: 'slow_down' });
 
         const r = await answerQuestion(s, body.data.questionId, body.data.choiceIdx);
+        if (r.kind === 'too_fast') return reply.code(429).send({ error: 'too_fast', waitMs: r.waitMs });
         if (r.kind === 'missing' || r.kind === 'already_done') return reply.code(409).send({ error: 'finished' });
         if (r.kind === 'retry') return { status: 'retry', attemptsLeft: r.attemptsLeft };
 

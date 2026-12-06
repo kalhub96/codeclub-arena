@@ -86,8 +86,20 @@ export async function nextQuestion(
   return s ? { question: q, submission: s } : null;
 }
 
+/**
+ * Reading time: an answer sent sooner than a person could read the question is refused (and costs no attempt).
+ * 2.5 s + 40 ms per character of the question and options, at most 15 s. MIN_READ_SCALE=0 switches it off (tests do).
+ */
+const READ_SCALE = process.env.VITEST ? 0 : Number(process.env.MIN_READ_SCALE ?? 1);
+export function minReadMs(q: Pick<Question, 'prompt' | 'options'>): number {
+  const chars = q.prompt.length + q.options.reduce((n, o) => n + o.length, 0);
+  return Math.round(Math.min(15_000, 2_500 + chars * 40) * READ_SCALE);
+}
+export const readWaitMs = (q: Pick<Question, 'prompt' | 'options'>, startedAt: Date) => Math.max(0, minReadMs(q) - (Date.now() - startedAt.getTime()));
+
 export type AnswerResult =
   | { kind: 'missing' }
+  | { kind: 'too_fast'; waitMs: number }
   | { kind: 'already_done' }
   | { kind: 'retry'; attemptsLeft: number }
   | {
@@ -112,6 +124,12 @@ export async function answerQuestion(student: Student, questionId: number, choic
   return db.transaction(async (tx) => {
     const [q] = await tx.select().from(questions).where(eq(questions.id, questionId));
     if (!q) return { kind: 'missing' } as const;
+
+    const [early] = await tx.select({ startedAt: submissions.startedAt }).from(submissions).where(and(eq(submissions.studentId, student.id), eq(submissions.questionId, questionId), isNull(submissions.solvedAt)));
+    if (early) {
+      const waitMs = readWaitMs(q, early.startedAt);
+      if (waitMs > 0) return { kind: 'too_fast', waitMs } as const;
+    }
 
     // Atomic attempt increment: a double-tap can't award twice, and a finalized row is untouched.
     const [sub] = await tx

@@ -246,7 +246,7 @@ function questionScreen() {
       q.hasTip && !S.tip ? h('button', { class: 'btn ghost small', onclick: showTip }, 'Concept tip (free)') : null,
       nextPen !== null ? h('button', { class: 'btn ghost small', disabled: S.busy, onclick: takeHint }, `Hint (−${nextPen}% XP)`) : null),
     h('div', { class: 'actionbar' },
-      h('button', { class: 'btn primary', disabled: S.selected === null || S.busy, onclick: submitAnswer }, 'Check answer')));
+      h('button', { class: 'btn primary', disabled: S.selected === null || S.busy || readLeft() > 0, onclick: submitAnswer }, readLeft() > 0 ? 'Read the question…' : 'Check answer')));
 }
 
 function resultScreen() {
@@ -616,10 +616,10 @@ async function startQuestion() {
   S.busy = true;
   try {
     const d = await api('/question');
-    S.selected = null; S.wrong = []; S.tip = null; S.result = null; S.overlay = false;
+    S.selected = null; S.wrong = []; S.tip = null; S.result = null; S.overlay = false; S.covered = false;
     S.view = 'question';
     if (!d.question) { S.q = null; S.qEmpty = { reason: d.reason, language: d.language }; }
-    else { S.q = d.question; S.qLang = d.language && d.language.name; S.qEmpty = null; }
+    else { S.q = d.question; S.qLang = d.language && d.language.name; S.qEmpty = null; S.readyAt = Date.now() + (d.question.readWaitMs || 0); }
   } catch (e) { toast(msgFor(e)); }
   S.busy = false;
   window.scrollTo(0, 0);
@@ -656,6 +656,7 @@ async function submitAnswer() {
     }
   } catch (e) {
     if (e.status === 409) { toast('That question is already finished.'); await startQuestion(); }
+    else if (e.code === 'too_fast') { toast('Read the question first.'); S.readyAt = Date.now() + 1500; }
     else toast(msgFor(e));
   }
   S.busy = false; render();
@@ -705,6 +706,29 @@ async function savePrivacy(key) {
   try { await api('/privacy', p); } catch (e) { S.me.privacy[key] = !p[key]; toast(msgFor(e)); render(); }
 }
 
+/** Seconds-of-reading left before "Check answer" works (the server enforces the same rule). */
+function readLeft() {
+  const ms = (S.readyAt || 0) - Date.now();
+  if (ms > 0 && !S.readTimer) S.readTimer = setTimeout(() => { S.readTimer = null; if (S.view === 'question') render(); }, ms + 60);
+  return ms;
+}
+
+const inPlay = () => (S.view === 'question' && !!S.q && !S.qEmpty) || ((S.view === 'event' || (S.view === 'tab' && S.tab === 'event')) && !!S.ev && S.ev.state === 'play');
+
+/** When the app loses focus (Circle to Search, Gemini, app switch) the question is covered until the student taps. */
+function cover() {
+  if (S.covered || S.gate) return;
+  if (!inPlay()) return;
+  if (Date.now() - BOOT_AT < 1500) return;
+  S.covered = true; render();
+}
+const BOOT_AT = Date.now();
+document.addEventListener('visibilitychange', () => { if (document.hidden) cover(); });
+window.addEventListener('blur', cover);
+try { if (tg) tg.onEvent('deactivated', cover); } catch { /* optional */ }
+const coverEl = () => h('button', { class: 'cover', onclick: () => { S.covered = false; render(); } },
+  h('b', null, 'Question hidden'), h('span', null, 'The app lost focus. Tap to continue.'));
+
 // ---------- render ----------
 const TABS = [['home', 'Home', 'home'], ['learn', 'Learn', 'learn'], ['play', 'Play', 'play'], ['ranks', 'Ranks', 'ranks'], ['event', 'Event', 'event'], ['profile', 'Profile', 'user']];
 
@@ -720,7 +744,9 @@ function render() {
   else if (S.view === 'event') screen = eventScreen();
   else screen = { home: homeScreen, learn: learnScreen, play: playScreen, ranks: ranksScreen, event: eventScreen, profile: profileScreen }[S.tab]();
 
+  if (S.covered && !inPlay()) S.covered = false;
   const kids = [screen];
+  if (S.covered) { screen.classList.add('covered'); kids.push(coverEl()); }
   if (S.view === 'tab') {
     kids.push(h('nav', { class: 'tabbar', 'aria-label': 'Main' }, TABS.map(([key, label, ic]) =>
       h('button', { class: 'tab', 'aria-current': S.tab === key ? 'page' : null, onclick: () => go(key) }, icon(ic, 22), label,

@@ -259,6 +259,8 @@ export function createBot() {
     if (!cooldown(s.id, 3000)) return ctx.answerCallbackQuery({ text: 'Slow down: one answer every 3 seconds.' });
     const r = await answerQuestion(s, Number(ctx.match[1]), Number(ctx.match[2]));
     switch (r.kind) {
+      case 'too_fast':
+        return ctx.answerCallbackQuery({ text: `Read the question first. Try again in ${Math.ceil(r.waitMs / 1000)} s.`, show_alert: true });
       case 'missing':
       case 'already_done':
         return ctx.answerCallbackQuery({ text: 'This question is already finished.' });
