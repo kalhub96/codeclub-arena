@@ -175,6 +175,17 @@ export const events = pgTable('events', {
   startedAt: timestamp('started_at', { withTimezone: true }),
 });
 
+/** A game made by the admins (no code): 2 to 5 puzzles for one track, or for every track (trackId null). */
+export const eventGames = pgTable('event_games', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  trackId: integer('track_id').references(() => tracks.id),
+  puzzles: jsonb('puzzles').$type<EventPuzzle[]>().notNull(),
+  active: boolean('active').notNull().default(true),
+  createdBy: bigint('created_by', { mode: 'number' }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const eventPlayers = pgTable(
   'event_players',
   {

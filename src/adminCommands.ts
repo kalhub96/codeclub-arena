@@ -23,26 +23,31 @@ Send a <b>.json or .txt file</b> — add many questions at once (.txt = the /add
 /stats — students and question pools
 /admins — list admins
 /addadmin <code>id or @username</code> — owners only
-/removeadmin <code>id or @username</code> — owners only\n\n<b>Events (hidden-person game)</b>\n/newevent <code>name</code> — start an event (it is live at once)\n/eventnote <code>text</code> — where and when to meet\n/eventstats — numbers\n/endevent — finish\n/approveall — activate anyone still waiting`;
+/removeadmin <code>id or @username</code> — owners only\n\n<b>Event game (always on)</b>\n/newgame — make a new game (send it alone to see how)\n/games — list games\n/delgame <code>id</code> — hide a game · /gameon <code>id</code> — bring it back\n/eventnote <code>text</code> — where and when to meet\n/eventname <code>name</code> — rename the event\n/eventstats — numbers\n/approveall — activate anyone still waiting`;
 
 async function saveFromTemplate(ctx: Ctx, text: string) {
-  const parsed = parseTemplate(text);
-  if (!parsed.item) {
-    await ctx.reply(`Could not read that:\n${parsed.errors.map((e) => `• ${e}`).join('\n')}\n\nSend the corrected version, or /cancel.`);
+  const entries = parseTemplates(text);
+  if (!entries.length) {
+    await ctx.reply('Could not read that:\n• Missing "language:" line.\n\nSend the corrected version, or /cancel.');
     return;
   }
-  const v = QuestionItem.safeParse(parsed.item);
-  if (!v.success) {
-    await ctx.reply(`Check this:\n${describeIssues(v.error).map((e) => `• ${e}`).join('\n')}\n\nSend the corrected version, or /cancel.`);
-    return;
+  const ok: string[] = [];
+  const problems: string[] = [];
+  for (const en of entries) {
+    const tag = entries.length > 1 ? `Question ${en.index}: ` : '';
+    if (!en.item) { problems.push(...en.errors.map((e) => `${tag}${e}`)); continue; }
+    const v = QuestionItem.safeParse(en.item);
+    if (!v.success) { problems.push(...describeIssues(v.error).map((e) => `${tag}${e}`)); continue; }
+    const r = await saveQuestion(v.data, { approve: true, source: 'admin' });
+    if ('error' in r) problems.push(`${tag}${r.error}`);
+    else ok.push(`#${r.id} ${r.language} L${v.data.difficulty}`);
   }
-  const r = await saveQuestion(v.data, { approve: true, source: 'admin' });
-  if ('error' in r) {
-    await ctx.reply(`${r.error}\n\nSend the corrected version, or /cancel.`);
-    return;
-  }
-  waiting.delete(ctx.from!.id);
-  await ctx.reply(`✅ Added to ${r.language}, level ${v.data.difficulty}. Question id ${r.id}.\nRemove it any time with /removequestion ${r.id}.\nSend /addquestion to add another.`);
+  if (!problems.length) waiting.delete(ctx.from!.id);
+  const shown = problems.slice(0, 10).map((e) => `• ${e}`).join('\n');
+  await ctx.reply(
+    (ok.length ? `✅ Added ${ok.length}: ${ok.join(', ')}.\nRemove one with /removequestion id.\n` : '') +
+      (problems.length ? `\n❌ Not added:\n${shown}\n\nFix those and send only them again, or /cancel.` : '\nSend /addquestion to add more.'),
+  );
 }
 
 export function registerAdmin(bot: Bot<Ctx>) {
@@ -59,7 +64,7 @@ export function registerAdmin(bot: Bot<Ctx>) {
     if (text.trim().split('\n').length > 1) return saveFromTemplate(ctx, text);
     waiting.set(ctx.from!.id, Date.now() + WAIT_MS);
     await ctx.reply(
-      `Copy this, change it, and send it back as one message.\n"+" marks the correct option, "-" the wrong ones. Hints, tip and note are optional. The question can continue on the next lines (for code or a table). Level 1 is Bronze, 6 is Adamantium.\n\n<pre>${esc(TEMPLATE)}</pre>\nSend /cancel to stop.`,
+      `Copy this, change it, and send it back as one message. You can put many questions in one message: start each with a new \"language:\" line.\n"+" marks the correct option, "-" the wrong ones. Hints, tip and note are optional. The question can continue on the next lines (for code or a table). Level 1 is Bronze, 6 is Adamantium.\n\n<pre>${esc(TEMPLATE)}</pre>\nSend /cancel to stop.`,
       H,
     );
   });

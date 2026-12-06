@@ -36,6 +36,13 @@
       "when": 1796471520864,
       "tag": "0004_event_rounds",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796498143638,
+      "tag": "0005_clumsy_weapon_omega",
+      "breakpoints": true
     }
   ]
 }

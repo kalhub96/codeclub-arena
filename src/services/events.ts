@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { eventPlayers, events, languages, students, tracks, type EventPuzzle, type Student } from '../db/schema.js';
+import { eventGames, eventPlayers, events, languages, students, tracks, type EventPuzzle, type Student } from '../db/schema.js';
 import { visiblePeers } from '../db/visibility.js';
-import { isCorrect, pickTarget, promptBlocks, puzzlesFor, STAGES, type PromptBlock } from './eventPuzzles.js';
+import { isCorrect, pickTarget, promptBlocks, puzzlesFor, rng, STAGES, type GameDraft, type PromptBlock } from './eventPuzzles.js';
 
 export const ANSWER_WINDOW_MS = 30 * 60_000;
 export const TRY_COOLDOWN_MS = 2000;
@@ -10,20 +10,78 @@ export const TRY_COOLDOWN_MS = 2000;
 export type EventRow = typeof events.$inferSelect;
 export type PlayerRow = typeof eventPlayers.$inferSelect;
 
-/** The one event that is not finished yet (open for joining, or live). */
+/**
+ * THE event. It is always on: if no event is running, "Arena Hunt" is created on the spot, so students
+ * never see "no event". (/endevent only starts a fresh round for everybody.)
+ */
 export async function currentEvent(): Promise<EventRow | null> {
-  const [e] = await db.select().from(events).where(ne(events.status, 'ended')).orderBy(desc(events.id)).limit(1);
-  return e ?? null;
+  const find = async () => (await db.select().from(events).where(ne(events.status, 'ended')).orderBy(desc(events.id)).limit(1))[0] ?? null;
+  const e = await find();
+  if (e) return e;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(424242)`);
+    const [again] = await tx.select().from(events).where(ne(events.status, 'ended')).orderBy(desc(events.id)).limit(1);
+    if (again) return again;
+    const [c] = await tx.insert(events).values({ name: 'Arena Hunt', createdBy: 0, status: 'live', startedAt: new Date() }).returning();
+    return c!;
+  });
 }
 
-export async function createEvent(name: string, by: number): Promise<{ event: EventRow } | { error: string }> {
-  if (await currentEvent()) return { error: 'There is already an event running. Finish it with /endevent first.' };
-  // Live from the first second: there is no minimum number of players and no start step.
-  const [event] = await db
-    .insert(events)
-    .values({ name: name.trim().slice(0, 80), createdBy: by, status: 'live', startedAt: new Date() })
-    .returning();
-  return { event: event! };
+export async function createEvent(_name: string, _by: number): Promise<{ event: EventRow } | { error: string }> {
+  return { error: 'The event is always on. Rename it with /eventname, and add games with /newgame.' };
+}
+
+export async function setEventName(name: string): Promise<EventRow | null> {
+  const e = await currentEvent();
+  if (!e) return null;
+  const [u] = await db.update(events).set({ name: name.trim().slice(0, 80) }).where(eq(events.id, e.id)).returning();
+  return u ?? null;
+}
+
+/** Puzzles for a player: a random admin-made game for their track (or for all tracks), else the built-in ones. */
+export async function makePuzzles(trackId: number, trackName: string, seed: number): Promise<EventPuzzle[]> {
+  const pool = await db
+    .select({ puzzles: eventGames.puzzles })
+    .from(eventGames)
+    .where(and(eq(eventGames.active, true), sql`(${eventGames.trackId} is null or ${eventGames.trackId} = ${trackId})`))
+    .orderBy(eventGames.id);
+  if (!pool.length) return puzzlesFor(trackName, seed);
+  return pool[Math.floor(rng(seed)() * pool.length)]!.puzzles;
+}
+
+export async function createGame(by: number, d: GameDraft): Promise<{ id: number; track: string } | { error: string }> {
+  let trackId: number | null = null;
+  let trackName = 'all tracks';
+  if (d.track !== 'all') {
+    const all = await db.select().from(tracks);
+    const key = d.track.replace(/[\s_-]/g, '');
+    const t = all.find((x) => x.name.toLowerCase().replace(/[\s_-]/g, '').includes(key));
+    if (!t) return { error: `Unknown track "${d.track}". Use: ${all.map((x) => x.name.toLowerCase().replace(/\s+/g, '')).join(', ')} or all.` };
+    trackId = t.id;
+    trackName = t.name;
+  }
+  const [g] = await db.insert(eventGames).values({ title: d.title, trackId, puzzles: d.puzzles, createdBy: by }).returning({ id: eventGames.id });
+  return { id: g!.id, track: trackName };
+}
+
+export async function listGames() {
+  return db
+    .select({
+      id: eventGames.id,
+      title: eventGames.title,
+      active: eventGames.active,
+      stages: sql<number>`jsonb_array_length(${eventGames.puzzles})::int`,
+      track: tracks.name,
+    })
+    .from(eventGames)
+    .leftJoin(tracks, eq(tracks.id, eventGames.trackId))
+    .orderBy(desc(eventGames.id))
+    .limit(30);
+}
+
+export async function setGameActive(id: number, active: boolean) {
+  const r = await db.update(eventGames).set({ active }).where(eq(eventGames.id, id)).returning({ title: eventGames.title });
+  return r[0]?.title ?? null;
 }
 
 export async function setMeetNote(note: string): Promise<EventRow | null> {
@@ -51,7 +109,7 @@ export async function getPlayer(eventId: number, studentId: number): Promise<Pla
   const [t] = await db.select({ name: tracks.name }).from(tracks).where(eq(tracks.id, p.trackId));
   const [u] = await db
     .update(eventPlayers)
-    .set({ puzzles: puzzlesFor(t?.name ?? '', eventId * 1_000_003 + studentId) })
+    .set({ puzzles: await makePuzzles(p.trackId, t?.name ?? '', eventId * 1_000_003 + studentId) })
     .where(eq(eventPlayers.id, p.id))
     .returning();
   return u ?? p;
@@ -104,7 +162,7 @@ export async function join(me: Student, event: EventRow): Promise<JoinResult> {
         studentId: me.id,
         trackId: track.id,
         targetId: target?.studentId ?? null,
-        puzzles: puzzlesFor(track.name, event.id * 1_000_003 + me.id),
+        puzzles: await makePuzzles(track.id, track.name, event.id * 1_000_003 + me.id + Math.floor(Math.random() * 1_000_000)),
         awaitingUntil: new Date(Date.now() + ANSWER_WINDOW_MS),
       })
       .returning();
@@ -256,7 +314,7 @@ export async function nextRound(me: Student): Promise<NextRound> {
         stage: 0,
         finishedAt: null,
         lastTryAt: null,
-        puzzles: puzzlesFor(track.name, event.id * 1_000_003 + me.id + p.met.length * 7919),
+        puzzles: await makePuzzles(track.id, track.name, event.id * 1_000_003 + me.id + p.met.length * 7919 + Math.floor(Math.random() * 1_000_000)),
         awaitingUntil: new Date(Date.now() + ANSWER_WINDOW_MS),
       })
       .where(eq(eventPlayers.id, p.id))

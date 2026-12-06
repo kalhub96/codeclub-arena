@@ -129,6 +129,7 @@ export function parseTemplates(raw: string): { index: number; item?: unknown; er
   return raw
     .replace(/\r/g, '')
     .split(/^\s*-{3,}\s*$/m)
+    .flatMap((b) => splitTemplates(b)) // a new "language:" line also starts a new question, so "---" is optional
     .map((b) => b.trim())
     .filter(Boolean)
     .map((b, i) => ({ index: i + 1, ...parseTemplate(b) }));
@@ -136,3 +137,22 @@ export function parseTemplates(raw: string): { index: number; item?: unknown; er
 
 export const describeIssues = (e: z.ZodError) =>
   e.issues.map((i) => (i.path.length ? `${i.path.join('.')}: ${i.message}` : i.message));
+
+/** Splits text holding several questions: every "language:" line starts a new one. */
+export function splitTemplates(raw: string): string[] {
+  const lines = raw.replace(/\r/g, '').split('\n');
+  if (/^\/addquestion(@\w+)?\s*$/i.test((lines[0] ?? '').trim())) lines.shift();
+  const blocks: string[][] = [];
+  const hasLang = (b: string[]) => b.some((x) => /^language\s*:/i.test(x));
+  for (const l of lines) {
+    const cur = blocks[blocks.length - 1];
+    if (!cur) blocks.push([]);
+    else if (/^language\s*:/i.test(l) && hasLang(cur)) {
+      // An "id:" line written just before "language:" belongs to the new question.
+      const id = cur.length > 1 && /^id\s*:/i.test(cur[cur.length - 1]!) ? cur.pop()! : null;
+      blocks.push(id ? [id] : []);
+    }
+    blocks[blocks.length - 1]!.push(l);
+  }
+  return blocks.map((b) => b.join('\n')).filter((b) => /^language\s*:/im.test(b));
+}

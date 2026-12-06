@@ -150,3 +150,32 @@ export function promptBlocks(prompt: string): PromptBlock[] {
   if (i < prompt.length) out.push({ t: 'text', v: un(prompt.slice(i)) });
   return out.filter((b) => b.v !== '');
 }
+
+// ---------- Games written by admins ----------
+export type GameDraft = { title: string; track: string; puzzles: EventPuzzle[] };
+const escHtml = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * Admin format, one line per puzzle:
+ *   Game title | track            (track: cyber, fullstack, ai or all; default all)
+ *   Question text | answer        (2 to 5 lines; write \n for a new line, `backticks` for code)
+ */
+export function parseGame(text: string): GameDraft | { error: string } {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 3) return { error: 'Need a title line and at least 2 puzzle lines.' };
+  const [head, ...rest] = lines;
+  const [titleRaw, trackRaw = 'all'] = head!.split('|').map((x) => x.trim());
+  if (!titleRaw || titleRaw.length < 3 || titleRaw.length > 60) return { error: 'Title must be 3 to 60 characters.' };
+  if (rest.length > 5) return { error: 'At most 5 puzzles per game.' };
+  const puzzles: EventPuzzle[] = [];
+  for (const [i, line] of rest.entries()) {
+    const cut = line.lastIndexOf('|');
+    const q = line.slice(0, cut).trim().replace(/^\d+[.)]\s*/, '');
+    const answer = line.slice(cut + 1).trim();
+    if (cut < 1 || !q || !answer) return { error: `Line ${i + 2}: use  question | answer` };
+    if (q.length > 600 || answer.length > 120) return { error: `Line ${i + 2}: question max 600, answer max 120 characters.` };
+    const prompt = escHtml(q.replace(/\\n/g, '\n')).replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    puzzles.push({ stage: i + 1, title: `Puzzle ${i + 1}`, prompt, answer });
+  }
+  return { title: titleRaw, track: (trackRaw || 'all').toLowerCase(), puzzles };
+}
