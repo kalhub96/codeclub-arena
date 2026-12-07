@@ -240,3 +240,12 @@ How it works:
   2. In Telegram, as an admin: send `generated-questions.txt` to the bot as a file (or the .json). The file limit is 2 MB. Questions in a .txt file are separated by a line with `---`.
 - **The text format** is the same as `/addquestion`, plus an optional `id:` line, and the `question:` can continue over several lines (for code or a data table). See `data/questions/generated-questions.txt` for 862 examples.
 - **Randomness:** numbers, words, scripts and option order are random from a seed. `python3 tools/make_questions.py --seed 8` writes a different set (new numbers, new variants, new ids) and refreshes both files. Questions are served randomly per student and each student sees the answer options in their own order.
+
+## Admin dashboard (who joined, and how)
+Admins (owners in `ADMIN_IDS`, or people added with `/addadmin`) get a dashboard inside Telegram:
+- `/dashboard` in the bot sends an **Open dashboard** button (needs `PUBLIC_URL`, an https address). The page is `/admin`.
+- It shows: total members, how many joined **with a QR code** and how many **with the bot link**, joins in the last 24 hours and 7 days, a per-batch breakdown, the last 10 QR codes (uses left, active/expired/revoked), and the member list with **name, batch no, @username, join date and how they joined**.
+- Filters: All / QR code / Bot link, batch, and search by name or @username. Tap a batch row to filter by it.
+- `/members` sends the same list as a CSV file (opens in Excel; names that start with `=`, `+`, `-` or `@` are defused so they cannot run as formulas).
+- "QR code" = the person signed up with a club QR code (its link holds an invite). "Bot link" = they opened the bot without an invite (plain bot link) and used open sign-up. This comes from the existing `students.invite_id` column, so it also works for people who joined before this feature. **No migration is needed.**
+- Access: every request carries Telegram-signed login data and the server checks the person is an admin (tests in `tests/adminApi.test.ts`). Admins do not need to be students.

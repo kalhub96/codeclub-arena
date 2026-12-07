@@ -13,6 +13,7 @@ import { consumeInvite, findValidInvite } from './services/invites.js';
 import { cooldown } from './util.js';
 import type { Ctx } from './bot.js';
 import { mainMenu } from './menu.js';
+import { registerAdminApi } from './adminApi.js';
 import { registerApi } from './api.js';
 import { makeNotify } from './notify.js';
 
@@ -40,7 +41,9 @@ export async function createServer(bot: Bot<Ctx>) {
   app.get('/api/batch-years', async () => config.BATCH_YEARS);
   app.get('/signup', (_req, reply) => reply.sendFile('signup.html'));
   app.get('/app', (_req, reply) => reply.header('Cache-Control', 'no-cache').sendFile('app/index.html'));
+  app.get('/admin', (_req, reply) => reply.header('Cache-Control', 'no-cache').sendFile('admin/index.html'));
   await registerApi(app, makeNotify(bot));
+  await registerAdminApi(app);
 
   // Telegram -> bot (verified by secret token header)
   // Only in webhook mode: grammY refuses long polling once webhookCallback has been created.

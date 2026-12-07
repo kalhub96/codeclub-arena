@@ -1,0 +1,119 @@
+import { and, count, desc, eq, ilike, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { db } from '../db/client.js';
+import { invites, students } from '../db/schema.js';
+
+/**
+ * How a member joined.
+ *  - "qr":   they used a club QR code (the QR holds an invite link, so this covers that link too). students.invite_id is set.
+ *  - "link": they opened the bot without an invite (plain bot link) and used open sign-up. students.invite_id is empty.
+ */
+export type JoinSource = 'qr' | 'link';
+export const sourceOf = (inviteId: number | null): JoinSource => (inviteId == null ? 'link' : 'qr');
+
+export type MemberFilter = { source?: JoinSource; batch?: number; q?: string; limit?: number; offset?: number };
+
+/** Escapes % and _ so a search like "100%" is a plain text search, not a wildcard. */
+const likeSafe = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+export function where(f: MemberFilter): SQL | undefined {
+  const parts: SQL[] = [];
+  if (f.source === 'qr') parts.push(isNotNull(students.inviteId));
+  if (f.source === 'link') parts.push(isNull(students.inviteId));
+  if (f.batch) parts.push(eq(students.batchYear, f.batch));
+  const q = f.q?.trim().replace(/^@/, '');
+  if (q) {
+    const pat = `%${likeSafe(q)}%`;
+    parts.push(or(ilike(students.fullName, pat), ilike(students.username, pat))!);
+  }
+  return parts.length ? and(...parts) : undefined;
+}
+
+export async function members(f: MemberFilter) {
+  const limit = Math.min(Math.max(f.limit ?? 30, 1), 100);
+  const offset = Math.max(f.offset ?? 0, 0);
+  const w = where(f);
+  const [{ n }] = (await db.select({ n: count() }).from(students).where(w)) as [{ n: number }];
+  const rows = await db
+    .select({
+      id: students.id,
+      name: students.fullName,
+      batchYear: students.batchYear,
+      gender: students.gender,
+      username: students.username,
+      status: students.status,
+      inviteId: students.inviteId,
+      joinedAt: students.createdAt,
+    })
+    .from(students)
+    .where(w)
+    .orderBy(desc(students.createdAt), desc(students.id))
+    .limit(limit)
+    .offset(offset);
+  return { total: n, rows: rows.map((r) => ({ ...r, source: sourceOf(r.inviteId), joinedAt: r.joinedAt.toISOString() })) };
+}
+
+export async function summary() {
+  const [t] = await db
+    .select({
+      total: sql<number>`count(*)::int`,
+      qr: sql<number>`count(${students.inviteId})::int`,
+      day: sql<number>`count(*) filter (where ${students.createdAt} > now() - interval '24 hours')::int`,
+      week: sql<number>`count(*) filter (where ${students.createdAt} > now() - interval '7 days')::int`,
+    })
+    .from(students);
+  const byBatch = await db
+    .select({
+      batchYear: students.batchYear,
+      total: sql<number>`count(*)::int`,
+      qr: sql<number>`count(${students.inviteId})::int`,
+    })
+    .from(students)
+    .groupBy(students.batchYear)
+    .orderBy(desc(students.batchYear));
+  const qrCodes = await db
+    .select({
+      id: invites.id,
+      createdAt: invites.createdAt,
+      expiresAt: invites.expiresAt,
+      revokedAt: invites.revokedAt,
+      uses: invites.uses,
+      maxUses: invites.maxUses,
+    })
+    .from(invites)
+    .orderBy(desc(invites.createdAt))
+    .limit(10);
+  const now = Date.now();
+  return {
+    total: t?.total ?? 0,
+    qr: t?.qr ?? 0,
+    link: (t?.total ?? 0) - (t?.qr ?? 0),
+    last24h: t?.day ?? 0,
+    last7d: t?.week ?? 0,
+    byBatch: byBatch.map((b) => ({ batchYear: b.batchYear, total: b.total, qr: b.qr, link: b.total - b.qr })),
+    qrCodes: qrCodes.map((q) => ({
+      id: q.id,
+      createdAt: q.createdAt.toISOString(),
+      uses: q.uses,
+      maxUses: q.maxUses,
+      state: q.revokedAt ? 'revoked' : q.expiresAt.getTime() < now ? 'expired' : q.uses >= q.maxUses ? 'full' : 'active',
+    })),
+  };
+}
+
+/** One CSV cell. Quotes when needed, and defuses spreadsheet formulas (=, +, -, @) typed into a name. */
+export function csvCell(v: string | number | null): string {
+  let s = v == null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export async function membersCsv(): Promise<{ csv: string; count: number }> {
+  const { rows, total } = await members({ limit: 100, offset: 0 }).then(async (first) => {
+    const all = [...first.rows];
+    for (let off = 100; off < first.total; off += 100) all.push(...(await members({ limit: 100, offset: off })).rows);
+    return { rows: all, total: first.total };
+  });
+  const head = ['name', 'batch', 'joined_via', 'gender', 'telegram_username', 'status', 'joined_at'];
+  const lines = rows.map((r) => [r.name, r.batchYear, r.source === 'qr' ? 'QR code' : 'Bot link', r.gender, r.username ?? '', r.status, r.joinedAt].map(csvCell).join(','));
+  return { csv: [head.join(','), ...lines].join('\n') + '\n', count: total };
+}

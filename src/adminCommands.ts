@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import type { Bot } from 'grammy';
+import { InlineKeyboard, InputFile, type Bot } from 'grammy';
 import type { Ctx } from './bot.js';
 import { config, isOwner } from './config.js';
+import { membersCsv } from './services/adminDashboard.js';
 import { addAdmin, isAdmin, listAdmins, removeAdmin, resolveTarget } from './services/admins.js';
 import { retireQuestion, saveQuestion } from './services/questionAdmin.js';
 import { describeIssues, parseTemplate, parseTemplates, QuestionItem, TEMPLATE } from './services/questionTemplate.js';
@@ -56,6 +57,22 @@ export function registerAdmin(bot: Bot<Ctx>) {
 
   bot.command('admin', async (ctx) => {
     if (await guard(ctx)) await ctx.reply(ADMIN_HELP, H);
+  });
+
+  // The dashboard: who joined, with a QR code or the bot link, with name and batch.
+  bot.command('dashboard', async (ctx) => {
+    if (!(await guard(ctx))) return;
+    if (!config.PUBLIC_URL) return ctx.reply('The dashboard needs PUBLIC_URL (an https address) in .env.');
+    await ctx.reply('Open the admin dashboard:', { reply_markup: new InlineKeyboard().webApp('📊 Open dashboard', `${config.PUBLIC_URL}/admin`) });
+  });
+
+  // Everyone who joined, as a spreadsheet file.
+  bot.command('members', async (ctx) => {
+    if (!(await guard(ctx))) return;
+    const { csv, count } = await membersCsv();
+    await ctx.replyWithDocument(new InputFile(Buffer.from('\ufeff' + csv, 'utf8'), 'members.csv'), {
+      caption: `${count} members: name, batch, how they joined (QR code or Bot link), gender, username, status, date.`,
+    });
   });
 
   bot.command('addquestion', async (ctx) => {
