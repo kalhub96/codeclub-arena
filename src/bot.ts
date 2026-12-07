@@ -405,7 +405,7 @@ async function sendQuestion(ctx: Ctx, student: Student) {
   return ctx.reply(
     `<b>${esc(lang?.name ?? '')} · ${tierName} · up to ${q.xpReward} XP</b>\n` +
       `Attempts left: ${3 - sub.attempts} · Hints used: ${sub.hintsUsed}\n\n${esc(q.prompt)}\n\n${body}`,
-    { ...H, protect_content: true, reply_markup: kb }, // protected: Telegram blocks screenshots, forwarding and saving of this message
+    { ...H, reply_markup: kb },
   );
 }
 
