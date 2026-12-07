@@ -19,7 +19,7 @@ const h = (tag, props, ...kids) => {
   return el;
 };
 
-const S = { sum: null, rows: [], total: 0, source: 'all', batch: '', q: '', loading: false, error: null };
+const S = { sum: null, rows: [], total: 0, source: 'all', batch: '', q: '', sort: 'new', full: !!(tg && tg.isFullscreen), updated: null, loading: false, error: null };
 const PAGE = 30;
 
 async function api(path) {
@@ -44,7 +44,7 @@ function query(offset) {
 }
 
 async function loadSummary() {
-  try { S.sum = await api('/summary'); S.error = null; } catch (e) { S.error = msgFor(e); }
+  try { S.sum = await api('/summary'); S.error = null; S.updated = new Date(); } catch (e) { S.error = msgFor(e); }
   render();
 }
 async function loadMembers(more) {
@@ -111,26 +111,46 @@ function qrView() {
 
 function memberRow(m) {
   const who = [`Batch ${m.batchYear}`, m.username ? '@' + m.username : null, when(m.joinedAt)].filter(Boolean).join(' · ');
-  return h('div', { class: 'row' },
-    h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name), h('div', { class: 'small' }, who)),
-    m.status !== 'active' ? h('span', { class: 'tag warn' }, m.status) : null,
-    h('span', { class: 'tag ' + m.source }, via(m.source)));
+  return h('div', { class: 'row mrow' },
+    h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name), h('div', { class: 'small meta' }, who)),
+    h('span', { class: 'c c-batch' }, m.batchYear),
+    h('span', { class: 'c c-user' }, m.username ? '@' + m.username : ''),
+    h('span', { class: 'c c-when' }, when(m.joinedAt)),
+    h('span', { class: 'c c-tags' },
+      m.status !== 'active' ? h('span', { class: 'tag warn' }, m.status) : null,
+      h('span', { class: 'tag ' + m.source }, via(m.source))));
 }
+
+const SORTS = { new: 'Newest first', old: 'Oldest first', name: 'Name A to Z', batch: 'Batch' };
+function sortedRows() {
+  const r = S.rows.slice();
+  const t = (m) => new Date(m.joinedAt).getTime();
+  if (S.sort === 'old') r.sort((a, b) => t(a) - t(b));
+  else if (S.sort === 'name') r.sort((a, b) => a.name.localeCompare(b.name));
+  else if (S.sort === 'batch') r.sort((a, b) => a.batchYear - b.batchYear || a.name.localeCompare(b.name));
+  else r.sort((a, b) => t(b) - t(a));
+  return r;
+}
+const th = (label, key, alt) => h('button', { class: 'th', 'aria-pressed': String(S.sort === key || S.sort === alt), onclick: () => { S.sort = S.sort === key && alt ? alt : key; render(); } }, label);
 
 function membersView() {
   const batches = S.sum ? S.sum.byBatch.map((b) => b.batchYear) : [];
-  const seg = (v, label) => h('button', { 'aria-pressed': S.source === v, onclick: () => { S.source = v; loadMembers(false); } }, label);
+  const seg = (v, label) => h('button', { 'aria-pressed': String(S.source === v), onclick: () => { S.source = v; loadMembers(false); } }, label);
   return h('section', { class: 'card' },
     h('h3', { class: 'sub' }, `Members${S.total ? ` (${S.total})` : ''}`),
     h('div', { class: 'filters' },
       h('div', { class: 'seg' }, seg('all', 'All'), seg('qr', 'QR code'), seg('link', 'Bot link')),
-      h('div', { class: 'two' },
+      h('div', { class: 'two three' },
+        h('select', { 'aria-label': 'Sort', onchange: (e) => { S.sort = e.target.value; render(); } },
+          Object.entries(SORTS).map(([k, v]) => h('option', { value: k, selected: k === S.sort }, v))),
         h('select', { 'aria-label': 'Batch', onchange: (e) => { S.batch = e.target.value; loadMembers(false); } },
           h('option', { value: '' }, 'All batches'),
           batches.map((y) => h('option', { value: String(y), selected: String(y) === S.batch }, `Batch ${y}`))),
         h('input', { type: 'search', placeholder: 'Search name or @username', value: S.q, oninput: onSearch, 'aria-label': 'Search' }))),
     S.rows.length
-      ? h('div', { class: 'list' }, S.rows.map(memberRow))
+      ? h('div', { class: 'list' },
+          h('div', { class: 'thead' }, th('Name', 'name'), th('Batch', 'batch'), h('span', null, 'Username'), th('Joined', 'new', 'old'), h('span', null, 'How')),
+          sortedRows().map(memberRow))
       : (S.loading ? h('div', { class: 'skel' }) : h('p', { class: 'muted' }, 'Nobody matches these filters.')),
     S.rows.length < S.total
       ? h('button', { class: 'btn ghost block', disabled: S.loading, onclick: () => loadMembers(true) }, S.loading ? 'Loading…' : `Show more (${S.total - S.rows.length} left)`)
@@ -138,12 +158,30 @@ function membersView() {
     h('p', { class: 'small muted' }, 'Need a spreadsheet? Send /members to the bot and it replies with a CSV file.'));
 }
 
+const canFull = !!(tg && tg.requestFullscreen);
+function toggleFull() {
+  try { if (!tg) return; if (tg.isFullscreen) tg.exitFullscreen(); else if (canFull) tg.requestFullscreen(); else tg.expand(); } catch { /* older Telegram */ }
+}
+if (tg) {
+  try {
+    tg.onEvent('fullscreenChanged', () => { S.full = !!tg.isFullscreen; render(); });
+    tg.onEvent('safeAreaChanged', render);
+    tg.onEvent('contentSafeAreaChanged', render);
+  } catch { /* older Telegram */ }
+}
+
 function render() {
+  const hm = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   root.replaceChildren(
-    h('main', { class: 'screen adm' },
-      h('div', { class: 'adm-head' }, h('h1', null, 'Admin dashboard'), h('button', { class: 'btn ghost small', onclick: reload }, 'Refresh')),
+    h('main', { class: 'screen adm' + (S.full ? ' full' : '') },
+      h('div', { class: 'adm-head' },
+        h('div', null, h('h1', null, 'Admin dashboard'), S.updated ? h('div', { class: 'small muted' }, 'Updated ' + hm(S.updated) + ' · refreshes every minute') : null),
+        h('div', { class: 'adm-actions' },
+          canFull ? h('button', { class: 'btn ghost small', onclick: toggleFull }, S.full ? 'Exit full screen' : 'Full screen') : null,
+          h('button', { class: 'btn ghost small', onclick: reload }, 'Refresh'))),
       S.error ? h('div', { class: 'empty' }, h('p', null, S.error)) : null,
-      summaryView(), batchView(), qrView(), membersView()));
+      summaryView(),
+      h('div', { class: 'adm-grid' }, h('div', { class: 'adm-side' }, batchView(), qrView()), membersView())));
 }
 
 if (!tg || !tg.initData) {
@@ -151,4 +189,5 @@ if (!tg || !tg.initData) {
 } else {
   render();
   reload();
+  setInterval(() => { if (!document.hidden) loadSummary(); }, 60000);
 }

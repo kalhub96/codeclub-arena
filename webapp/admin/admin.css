@@ -19,3 +19,31 @@
 .bar2 .l { background: var(--metal); }
 .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
 .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+
+/* Interactive layout: phone = one column; maximised / tablet / desktop = side panel + wide members table. */
+.adm-actions { display: flex; gap: 8px; }
+.adm.full { padding-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px) + 12px); }
+.adm-grid, .adm-side { display: grid; gap: 16px; }
+.filters .two.three { grid-template-columns: 1fr 1fr; }
+.filters .two.three input { grid-column: 1 / -1; }
+.mrow .c, .thead { display: none; }
+@media (min-width: 760px) {
+  .adm.screen { max-width: 1280px; padding: 24px 28px 56px; gap: 20px; }
+  .stats.five { grid-template-columns: repeat(5, 1fr); }
+  .stats.five .stat:first-child { grid-column: auto; }
+  .stats.five .stat:first-child strong { font-size: 28px; }
+  .adm-grid { grid-template-columns: minmax(280px, 380px) 1fr; align-items: start; gap: 20px; }
+  .adm-side { position: sticky; top: 16px; }
+  .filters .two.three { grid-template-columns: 180px 180px 1fr; }
+  .filters .two.three input { grid-column: auto; }
+  .mrow .meta { display: none; }
+  .thead, .mrow { display: grid; grid-template-columns: minmax(160px, 2fr) 70px minmax(110px, 1.1fr) minmax(200px, 1.5fr) 160px; align-items: center; gap: 12px; }
+  .thead { padding: 0 14px 4px; font-size: 13px; color: var(--muted); }
+  .th { border: 0; background: transparent; color: var(--muted); font: inherit; text-align: left; padding: 0; cursor: pointer; }
+  .th[aria-pressed="true"] { color: var(--ink); font-weight: 650; }
+  .mrow .grow { grid-column: auto; }
+  .mrow .c { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 14px; }
+  .mrow .c-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  .mrow:hover { background: color-mix(in srgb, var(--surface) 80%, var(--ink) 6%); }
+  .bybatch .row:hover { background: color-mix(in srgb, var(--surface) 80%, var(--ink) 6%); }
+}
