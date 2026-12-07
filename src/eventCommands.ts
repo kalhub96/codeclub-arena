@@ -1,9 +1,14 @@
 import { InlineKeyboard, type Bot } from 'grammy';
 import type { Ctx } from './bot.js';
 import { isAdmin } from './services/admins.js';
+import { parseGame } from './services/eventPuzzles.js';
 import {
   createEvent,
+  createGame,
   currentEvent,
+  listGames,
+  setEventName,
+  setGameActive,
   endEvent,
   foundText,
   eventStats,
@@ -27,9 +32,63 @@ import type { Student } from './db/schema.js';
 
 const H = { parse_mode: 'HTML' as const };
 
+const GAME_HELP =
+  `<b>Make a new game</b> (send as ONE message):\n\n` +
+  `<code>/newgame Linux basics | cyber\n` +
+  `Which command lists files? | ls\n` +
+  `Which command shows the current folder? | pwd\n` +
+  `Which command reads a file? | cat</code>\n\n` +
+  `• First line: title | track (<code>cyber</code>, <code>fullstack</code>, <code>ai</code> or <code>all</code>)\n` +
+  `• Then 2 to 5 lines: question | answer\n` +
+  `• Write <code>\\n</code> for a new line in a question. Put code between backticks.\n` +
+  `• Answers ignore capital letters and extra spaces.\n` +
+  `• Students get a random game for their course, or the built-in puzzles if there is none.`;
+
 /** Admin side: works even for owners who never signed up as students. */
 export function registerEventAdmin(bot: Bot<Ctx>) {
   const guard = async (ctx: Ctx) => !!ctx.from && (await isAdmin(ctx.from.id));
+
+  bot.command('newgame', async (ctx) => {
+    if (!(await guard(ctx))) return;
+    const text = ctx.match.trim();
+    if (!text) return ctx.reply(GAME_HELP, H);
+    const d = parseGame(text);
+    if ('error' in d) return ctx.reply(`❌ ${d.error}\n\n${GAME_HELP}`, H);
+    const r = await createGame(ctx.from!.id, d);
+    if ('error' in r) return ctx.reply(`❌ ${r.error}`);
+    return ctx.reply(`✅ Game #${r.id} "${d.title}" is live for ${r.track} with ${d.puzzles.length} puzzles.\nStudents get it when they start a new round.\nHide it any time: /delgame ${r.id}`);
+  });
+
+  bot.command('games', async (ctx) => {
+    if (!(await guard(ctx))) return;
+    const g = await listGames();
+    if (!g.length) return ctx.reply('No custom games yet. Students get the built-in puzzles.\n\n' + GAME_HELP, H);
+    return ctx.reply(g.map((x) => `#${x.id} ${x.active ? '🟢' : '⚪️'} ${x.title} · ${x.track ?? 'all tracks'} · ${x.stages} puzzles`).join('\n') + '\n\n/newgame · /delgame id · /gameon id');
+  });
+
+  bot.command('delgame', async (ctx) => {
+    if (!(await guard(ctx))) return;
+    const id = Number(ctx.match.trim());
+    if (!Number.isInteger(id)) return ctx.reply('Usage: /delgame <id>   (see /games)');
+    const t = await setGameActive(id, false);
+    return ctx.reply(t ? `⚪️ "${t}" is hidden. Rounds already started still finish. Bring it back: /gameon ${id}` : 'No game with that id.');
+  });
+
+  bot.command('gameon', async (ctx) => {
+    if (!(await guard(ctx))) return;
+    const id = Number(ctx.match.trim());
+    if (!Number.isInteger(id)) return ctx.reply('Usage: /gameon <id>');
+    const t = await setGameActive(id, true);
+    return ctx.reply(t ? `🟢 "${t}" is live again.` : 'No game with that id.');
+  });
+
+  bot.command('eventname', async (ctx) => {
+    if (!(await guard(ctx))) return;
+    const name = ctx.match.trim();
+    if (name.length < 3) return ctx.reply('Usage: /eventname <name>');
+    await setEventName(name);
+    return ctx.reply(`✅ The event is now called "${name}".`);
+  });
 
   bot.command('newevent', async (ctx) => {
     if (!(await guard(ctx))) return;
