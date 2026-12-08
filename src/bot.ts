@@ -9,7 +9,7 @@ import { db } from './db/client.js';
 import { languages, questions, studentLanguageProgress as slp, students, tracks, type Student } from './db/schema.js';
 import { badgeEmoji, badgeForXp, badgeBandProgress, BADGES, levelForXp, progressBar, tierForXp, xpToNextBadge } from './services/badges.js';
 import { createInvite, findValidInvite, INVITE_DAYS, INVITE_USES, revokeAllInvites } from './services/invites.js';
-import { answerQuestion, getLanguageXp, getQuestion, nextQuestion, useHint, type AnswerResult } from './services/questions.js';
+import { answerLimitMs, answerQuestion, getLanguageXp, getQuestion, nextQuestion, useHint, type AnswerResult } from './services/questions.js';
 import { aheadBehind, leaderboard, myLanguageLevels, peerLabel, peersBehind, solvedCount } from './services/stats.js';
 import { MENU, mainMenu } from './menu.js';
 import { makeNotify } from './notify.js';
@@ -402,9 +402,11 @@ async function sendQuestion(ctx: Ctx, student: Student) {
   kb.row().text('💡 Tip', `c:${q.id}`).text('🔍 Hint', `h:${q.id}`);
 
   const tierName = BADGES[Math.min(q.difficulty, BADGES.length) - 1]?.name ?? '';
+  const lim = answerLimitMs(q);
+  const limitS = lim ? Math.round(lim / 1000) : 0;
   return ctx.reply(
     `<b>${esc(lang?.name ?? '')} · ${tierName} · up to ${q.xpReward} XP</b>\n` +
-      `Attempts left: ${3 - sub.attempts} · Hints used: ${sub.hintsUsed}\n\n${esc(q.prompt)}\n\n${body}`,
+      `Attempts left: ${3 - sub.attempts} · Hints used: ${sub.hintsUsed}${limitS ? ` · ⏱ ${limitS} s for full XP` : ''}\n\n${esc(q.prompt)}\n\n${body}`,
     { ...H, reply_markup: kb },
   );
 }
@@ -415,7 +417,7 @@ async function sendResult(ctx: Ctx, student: Student, r: Extract<AnswerResult, {
   const [{ ahead, behind }, solved] = await Promise.all([aheadBehind(r.languageId, r.languageXp), solvedCount(q.id)]);
 
   const verdict = r.correct
-    ? `✅ <b>Correct!</b> +${r.xpGain} XP`
+    ? `✅ <b>Correct!</b> +${r.xpGain} XP${r.late ? ' (late: half XP)' : ''}`
     : `❌ <b>Out of attempts.</b> Correct answer: <b>${esc(q.answerKey)}</b>`;
   const next = xpToNextBadge(r.newGlobalXp);
   const summary =

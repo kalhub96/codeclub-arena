@@ -3,7 +3,9 @@ import { InlineKeyboard, InputFile, type Bot } from 'grammy';
 import type { Ctx } from './bot.js';
 import { config, isOwner } from './config.js';
 import { membersCsv } from './services/adminDashboard.js';
-import { addAdmin, isAdmin, listAdmins, removeAdmin, resolveTarget } from './services/admins.js';
+import { addAdmin, isAdmin, listAdmins, removeAdmin, resolveTarget, setVerified } from './services/admins.js';
+import { flaggedStudents, pendingVerification } from './services/flags.js';
+import { GATED_FROM } from './services/badges.js';
 import { retireQuestion, saveQuestion } from './services/questionAdmin.js';
 import { describeIssues, parseTemplate, parseTemplates, QuestionItem, TEMPLATE } from './services/questionTemplate.js';
 import { esc } from './util.js';
@@ -21,6 +23,10 @@ const ADMIN_HELP = `<b>Admin commands</b>
 Send a <b>.json or .txt file</b> — add many questions at once (.txt = the /addquestion format, questions separated by a line with ---; re-sending a file updates instead of duplicating)
 /qr — new club QR code, /qr new — also revokes old codes
 /approve <code>telegram_id</code> — approve a pending sign-up
+/verify <code>id or @username</code> — in-person check passed: unlocks Platinum and above
+/unverify <code>id or @username</code>
+/pending — students waiting for a check
+/flags — students worth a quick check (signal, not proof)
 /stats — students and question pools
 /admins — list admins
 /addadmin <code>id or @username</code> — owners only
@@ -162,6 +168,35 @@ export function registerAdmin(bot: Bot<Ctx>) {
     return ctx.reply(
       `✅ Added ${ok} of ${entries.length} questions.${problems.length ? `\n\nProblems:\n${shown}${problems.length > 8 ? `\n…and ${problems.length - 8} more` : ''}` : ''}`,
     );
+  });
+
+  // ---- in-person checks + cheating review ----
+  const verify = (name: 'verify' | 'unverify') =>
+    bot.command(name, async (ctx) => {
+      if (!(await guard(ctx))) return;
+      if (!ctx.match.trim()) return ctx.reply(`Usage: /${name} <telegram id or @username>\nMeet the student, check they can solve questions without help, then /verify.`);
+      const t = await resolveTarget(ctx.match);
+      if ('error' in t) return ctx.reply(t.error);
+      const r = await setVerified(t.telegramId, name === 'verify');
+      if (!r) return ctx.reply(`${t.label} has not signed up.`);
+      if (name === 'verify') bot.api.sendMessage(t.telegramId, `✅ You are verified. Your ${r.badge} badge is unlocked.`).catch(() => {});
+      return ctx.reply(name === 'verify' ? `✅ ${r.name} verified. Badge: ${r.badge}.` : `${r.name} is no longer verified. Badge: ${r.badge}.`);
+    });
+  verify('verify');
+  verify('unverify');
+
+  bot.command('pending', async (ctx) => {
+    if (!(await guard(ctx))) return;
+    const rows = await pendingVerification();
+    if (!rows.length) return ctx.reply(`Nobody is waiting. ${GATED_FROM} and above need /verify.`);
+    return ctx.reply(`<b>Waiting for an in-person check</b>\n` + rows.slice(0, 25).map((r) => `• ${esc(r.name)}${r.username ? ` @${esc(r.username)}` : ''} · ${r.xp} XP · ${r.earned} · <code>${r.telegramId}</code>`).join('\n') + `\n\n/verify &lt;id&gt; after you meet them.`, H);
+  });
+
+  bot.command('flags', async (ctx) => {
+    if (!(await guard(ctx))) return;
+    const rows = await flaggedStudents();
+    if (!rows.length) return ctx.reply('Nobody stands out right now.');
+    return ctx.reply(`<b>Worth a quick check</b> (a signal, not proof)\n` + rows.slice(0, 15).map((r) => `• ${esc(r.name)}${r.username ? ` @${esc(r.username)}` : ''} · ${r.flag.level} · ${esc(r.flag.reasons.join(', '))} · <code>${r.telegramId}</code>`).join('\n'), H);
   });
 
   // ---- manage admins ----

@@ -22,8 +22,8 @@ const h = (tag, props, ...kids) => {
 const S = { sum: null, rows: [], total: 0, source: 'all', batch: '', q: '', sort: 'new', full: !!(tg && tg.isFullscreen), updated: null, loading: false, error: null };
 const PAGE = 30;
 
-async function api(path) {
-  const r = await fetch('/api/admin' + path, { headers: { Authorization: 'tma ' + (tg ? tg.initData : '') } });
+async function api(path, method) {
+  const r = await fetch('/api/admin' + path, { method: method || 'GET', headers: { Authorization: 'tma ' + (tg ? tg.initData : '') } });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(body.error || 'error'); e.code = body.error; e.status = r.status; throw e; }
   return body;
@@ -57,7 +57,7 @@ async function loadMembers(more) {
   } catch (e) { S.error = msgFor(e); }
   S.loading = false; render();
 }
-const reload = () => { loadSummary(); loadMembers(false); };
+const reload = () => { loadSummary(); loadMembers(false); loadReview(); };
 
 let timer;
 function onSearch(e) {
@@ -133,6 +133,34 @@ function sortedRows() {
 }
 const th = (label, key, alt) => h('button', { class: 'th', 'aria-pressed': String(S.sort === key || S.sort === alt), onclick: () => { S.sort = S.sort === key && alt ? alt : key; render(); } }, label);
 
+async function loadReview() {
+  try { S.review = await api('/review'); } catch (e) { S.review = null; }
+  render();
+}
+async function verify(r) {
+  if (!window.confirm(`Verify ${r.name}? Only after you met them and saw them solve questions without help.`)) return;
+  try { await api('/verify/' + r.telegramId, 'POST'); toast('Verified'); } catch (e) { toast(msgFor(e)); }
+  loadReview();
+}
+function toast(t) { const el = h('div', { class: 'toast', role: 'status' }, t); document.body.append(el); setTimeout(() => el.remove(), 2200); }
+
+function reviewView() {
+  const rv = S.review;
+  if (!rv) return null;
+  const who = (r) => h('div', { class: 'grow' }, h('div', { class: 'name' }, r.name, r.username ? ' @' + r.username : ''), h('div', { class: 'small' }, `Batch ${r.batchYear} · ${r.xp.toLocaleString()} XP`));
+  return h('section', { class: 'card' },
+    h('h3', { class: 'sub' }, 'Review'),
+    h('p', { class: 'small muted' }, 'A signal, not proof. Meet them before you decide.'),
+    h('h4', { class: 'small' }, `Waiting for an in-person check (${rv.pending.length})`),
+    rv.pending.length
+      ? h('div', { class: 'list' }, rv.pending.slice(0, 10).map((r) => h('div', { class: 'row' }, who(r), h('button', { class: 'btn ghost small', onclick: () => verify(r) }, 'Verify'))))
+      : h('p', { class: 'muted small' }, 'Nobody is waiting.'),
+    h('h4', { class: 'small' }, `Worth a quick check (${rv.flags.length})`),
+    rv.flags.length
+      ? h('div', { class: 'list' }, rv.flags.slice(0, 10).map((r) => h('div', { class: 'row' }, who(r), h('div', { class: 'small', style: 'max-width:55%' }, r.flag.reasons.join(', ')), h('span', { class: 'tag ' + (r.flag.level === 'high' ? 'warn' : '') }, r.flag.level))))
+      : h('p', { class: 'muted small' }, 'Nobody stands out.'));
+}
+
 function membersView() {
   const batches = S.sum ? S.sum.byBatch.map((b) => b.batchYear) : [];
   const seg = (v, label) => h('button', { 'aria-pressed': String(S.source === v), onclick: () => { S.source = v; loadMembers(false); } }, label);
@@ -181,7 +209,7 @@ function render() {
           h('button', { class: 'btn ghost small', onclick: reload }, 'Refresh'))),
       S.error ? h('div', { class: 'empty' }, h('p', null, S.error)) : null,
       summaryView(),
-      h('div', { class: 'adm-grid' }, h('div', { class: 'adm-side' }, batchView(), qrView()), membersView())));
+      h('div', { class: 'adm-grid' }, h('div', { class: 'adm-side' }, reviewView(), batchView(), qrView()), membersView())));
 }
 
 if (!tg || !tg.initData) {

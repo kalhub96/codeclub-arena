@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { verifyInitData } from './auth/initData.js';
 import { config } from './config.js';
-import { isAdmin } from './services/admins.js';
+import { isAdmin, setVerified } from './services/admins.js';
+import { flaggedStudents, pendingVerification } from './services/flags.js';
 import { members, summary } from './services/adminDashboard.js';
 
 const Query = z.object({
@@ -29,6 +30,15 @@ export async function registerAdminApi(app: FastifyInstance) {
       });
 
       api.get('/summary', async () => summary());
+
+      api.get('/review', async () => ({ flags: await flaggedStudents(), pending: await pendingVerification() }));
+
+      api.post('/verify/:telegramId', async (req, reply) => {
+        const id = Number((req.params as { telegramId: string }).telegramId);
+        if (!Number.isSafeInteger(id)) return reply.code(400).send({ error: 'bad_request' });
+        const r = await setVerified(id, true);
+        return r ? { ok: true, ...r } : reply.code(404).send({ error: 'not_found' });
+      });
 
       api.get('/members', async (req, reply) => {
         const p = Query.safeParse(req.query);

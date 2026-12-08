@@ -44,3 +44,13 @@ export const badgeBandProgress = (xp: number): number => {
   if (!next) return 1;
   return (xp - cur.minXp) / (next.minXp - cur.minXp);
 };
+
+/** Badges from this tier up need an in-person check by an admin. */
+export const GATED_FROM: BadgeName = 'Platinum';
+
+/** The badge a student may show: capped just below the gated tier until an admin verifies them. */
+export const effectiveBadge = (xp: number, verified: boolean): BadgeName => {
+  const earned = badgeForXp(xp);
+  if (verified || badgeRank(earned) < badgeRank(GATED_FROM)) return earned;
+  return BADGES[badgeRank(GATED_FROM) - 1]!.name;
+};

@@ -7,7 +7,7 @@ import { db } from './db/client.js';
 import { languages, questions, students, tracks, type Student } from './db/schema.js';
 import { canUse, FEATURE_MIN_BADGE, type Feature } from './services/access.js';
 import { BADGES, badgeBandProgress, badgeForXp, levelForXp, xpToNextBadge } from './services/badges.js';
-import { answerQuestion, getLanguageXp, getQuestion, nextQuestion, readWaitMs, useHint } from './services/questions.js';
+import { answerQuestion, getLanguageXp, getQuestion, nextQuestion, readWaitMs, timeLeftMs, useHint } from './services/questions.js';
 import { aheadBehind, leaderboard, myLanguageLevels, myRank, peersBehind, solvedCount } from './services/stats.js';
 import {
   correctCount,
@@ -54,6 +54,7 @@ async function mePayload(s: Student) {
     name: s.fullName,
     batchYear: s.batchYear,
     badge: s.badge,
+    pendingBadge: badgeForXp(s.xp) !== s.badge ? badgeForXp(s.xp) : null,
     xp: s.xp,
     level: levelForXp(s.xp),
     band: badgeBandProgress(s.xp),
@@ -157,6 +158,7 @@ export async function registerApi(app: FastifyInstance, notify: Notify) {
             options: order.map((i) => ({ idx: i, text: q.options[i]! })),
             attemptsLeft: 3 - sub.attempts,
             readWaitMs: readWaitMs(q, sub.startedAt),
+            timeLeftMs: timeLeftMs(q, sub.startedAt),
             hintsUsed: sub.hintsUsed,
             hintsTotal: Math.min(3, q.hints.length),
             hintsShown: q.hints.slice(0, sub.hintsUsed),
@@ -200,6 +202,7 @@ export async function registerApi(app: FastifyInstance, notify: Notify) {
           status: 'done',
           correct: r.correct,
           xpGain: r.xpGain,
+          late: r.late,
           attempt: r.attempt,
           answer: q.answerKey, // revealed only now: correct, or out of attempts
           language: lang?.name ?? '',

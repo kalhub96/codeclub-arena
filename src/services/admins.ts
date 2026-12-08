@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { config, isOwner } from '../config.js';
 import { db } from '../db/client.js';
-import { admins, students } from '../db/schema.js';
+import { admins, badgesLog, students } from '../db/schema.js';
+import { effectiveBadge } from './badges.js';
 
 /** An admin is an owner (ADMIN_IDS in .env) or someone an owner added from the bot. */
 export async function isAdmin(telegramId: number): Promise<boolean> {
@@ -47,4 +48,14 @@ export async function removeAdmin(target: Target): Promise<'removed' | 'not_admi
 export async function listAdmins() {
   const rows = await db.select().from(admins);
   return { owners: [...new Set(config.ADMIN_IDS)], added: rows };
+}
+
+/** In-person check passed: lifts the Platinum cap and gives the earned badge right away. */
+export async function setVerified(telegramId: number, verified: boolean): Promise<{ name: string; badge: string; changed: boolean } | null> {
+  const [st] = await db.select().from(students).where(eq(students.telegramId, telegramId));
+  if (!st) return null;
+  const badge = effectiveBadge(st.xp, verified);
+  await db.update(students).set({ verifiedAt: verified ? new Date() : null, badge }).where(eq(students.id, st.id));
+  if (badge !== st.badge) await db.insert(badgesLog).values({ studentId: st.id, badge });
+  return { name: st.fullName, badge, changed: badge !== st.badge };
 }

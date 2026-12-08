@@ -12,7 +12,7 @@ import {
   type Submission,
 } from '../db/schema.js';
 import { todayStr, yesterdayStr } from '../util.js';
-import { badgeForXp, levelForXp, tierForXp } from './badges.js';
+import { badgeForXp, badgeRank, effectiveBadge, levelForXp, tierForXp } from './badges.js';
 import { awardXp, HINT_PENALTY, MAX_ATTEMPTS, MAX_HINTS } from './xp.js';
 
 export async function getLanguageXp(studentId: number, languageId: number): Promise<number> {
@@ -97,6 +97,19 @@ export function minReadMs(q: Pick<Question, 'prompt' | 'options'>): number {
 }
 export const readWaitMs = (q: Pick<Question, 'prompt' | 'options'>, startedAt: Date) => Math.max(0, minReadMs(q) - (Date.now() - startedAt.getTime()));
 
+/**
+ * Time limit: full XP only if answered within ANSWER_LIMIT_SECONDS (default 60) after the reading time.
+ * The clock starts when the question is first shown and is NOT reset by closing the app. 0 switches it off (tests do).
+ */
+const LIMIT_S = process.env.VITEST ? 0 : Number(process.env.ANSWER_LIMIT_SECONDS ?? 60);
+export const answerLimitMs = (q: Pick<Question, 'prompt' | 'options'>, limitS = LIMIT_S): number | null =>
+  limitS > 0 ? limitS * 1000 + minReadMs(q) : null;
+/** Milliseconds left for full XP (0 when late), or null when there is no limit. */
+export function timeLeftMs(q: Pick<Question, 'prompt' | 'options'>, startedAt: Date, now = Date.now(), limitS = LIMIT_S): number | null {
+  const lim = answerLimitMs(q, limitS);
+  return lim === null ? null : Math.max(0, lim - (now - startedAt.getTime()));
+}
+
 export type AnswerResult =
   | { kind: 'missing' }
   | { kind: 'too_fast'; waitMs: number }
@@ -106,6 +119,7 @@ export type AnswerResult =
       kind: 'done';
       correct: boolean;
       xpGain: number;
+      late: boolean;
       attempt: number;
       question: Question;
       newGlobalXp: number;
@@ -144,7 +158,8 @@ export async function answerQuestion(student: Student, questionId: number, choic
     const finalized = correct || sub.attempts >= MAX_ATTEMPTS;
     if (!finalized) return { kind: 'retry', attemptsLeft: MAX_ATTEMPTS - sub.attempts } as const;
 
-    const xpGain = correct ? awardXp({ base: q.xpReward, attempt: sub.attempts, hintsUsed: sub.hintsUsed }) : 0;
+    const late = timeLeftMs(q, sub.startedAt) === 0;
+    const xpGain = correct ? awardXp({ base: q.xpReward, attempt: sub.attempts, hintsUsed: sub.hintsUsed, late }) : 0;
     await tx
       .update(submissions)
       .set({ solvedAt: new Date(), isCorrect: correct, xpAwarded: xpGain, questionVersion: q.version })
@@ -174,10 +189,10 @@ export async function answerQuestion(student: Student, questionId: number, choic
         .returning({ xp: slp.xp });
       languageXp = lp?.xp ?? xpGain;
 
-      newBadge = badgeForXp(newGlobalXp);
+      newBadge = effectiveBadge(newGlobalXp, !!student.verifiedAt);
       if (newBadge !== student.badge) {
         await tx.update(students).set({ badge: newBadge }).where(eq(students.id, student.id));
-        await tx.insert(badgesLog).values({ studentId: student.id, badge: newBadge });
+        if (badgeRank(newBadge) > badgeRank(student.badge)) await tx.insert(badgesLog).values({ studentId: student.id, badge: newBadge });
       }
     } else {
       const [lp] = await tx
@@ -191,6 +206,7 @@ export async function answerQuestion(student: Student, questionId: number, choic
       kind: 'done',
       correct,
       xpGain,
+      late: correct && late,
       attempt: sub.attempts,
       question: q,
       newGlobalXp,
@@ -200,7 +216,7 @@ export async function answerQuestion(student: Student, questionId: number, choic
       languageXp,
       oldBadge: student.badge,
       newBadge,
-      badgeUp: newBadge !== student.badge,
+      badgeUp: badgeRank(newBadge) > badgeRank(student.badge),
       streak,
     } as const;
   });
