@@ -1,0 +1,82 @@
+CODECLUB ARENA: REQUIREMENTS
+(Named REQUIREMENTS.txt in capitals on purpose: a lowercase requirements.txt makes some hosts think this is a Python project.)
+
+1. WHAT TO INSTALL
+--------------------------------------------------------------
+On a VPS with Docker (recommended):
+  - Ubuntu 22.04 or 24.04, 1 vCPU, 1 GB RAM minimum (2 GB comfortable), 10 GB disk
+  - Docker Engine + Docker Compose plugin   (curl -fsSL https://get.docker.com | sh)
+  - Git
+  Docker downloads everything else by itself: Node 20, PostgreSQL 16, Caddy (HTTPS).
+
+Without Docker (for example on your own PC):
+  - Node.js 20 or newer, with npm
+  - PostgreSQL 16 (or a hosted one such as Supabase)
+  - Git
+  - Python 3.9+ ONLY if you run the question generator (npm run questions:generate). It uses the standard library, so no pip install.
+
+2. WHAT TO DOWNLOAD (npm install does this for you)
+--------------------------------------------------------------
+Run once in the project folder:   npm install
+
+Runtime packages:
+  @fastify/static  ^8.0.0   serves the Mini App files
+  drizzle-orm      ^0.44.0  database access
+  fastify          ^5.0.0   web server
+  grammy           ^1.30.0  Telegram bot
+  pino             ^9.0.0   logging
+  postgres         ^3.4.0   PostgreSQL driver
+  qrcode           ^1.5.4   club QR codes
+  tsx              ^4.19.0  runs the TypeScript code
+  zod              ^3.23.0  checks the .env values
+
+Development packages (not needed in production):
+  @types/node ^22.0.0, @types/qrcode ^1.5.5, drizzle-kit ^0.31.0, typescript ^5.6.0, vitest ^2.1.0
+
+3. ACCOUNTS AND THINGS YOU MUST HAVE
+--------------------------------------------------------------
+  - Telegram bot token from @BotFather
+  - Your Telegram numeric ID (message @userinfobot)
+  - A domain or subdomain with an A record pointing to the VPS IP (Telegram Mini Apps need HTTPS)
+  - Ports 80 and 443 open. Port 5432 (database) stays closed.
+
+4. THE .env FILE (create it next to docker-compose.yml; never commit it)
+--------------------------------------------------------------
+REQUIRED
+  BOT_TOKEN=            token from @BotFather
+  ADMIN_IDS=            owner Telegram IDs, comma separated, no spaces   e.g. 123456789,987654321
+  PUBLIC_URL=           https://arena.yourdomain.com   (https, no trailing slash, no space after =)
+
+FOR DOCKER ON A VPS (also required there)
+  DOMAIN=               arena.yourdomain.com           (same domain as PUBLIC_URL, without https://)
+  POSTGRES_PASSWORD=    a long random password         (openssl rand -hex 24). Never change it after the first start.
+  (Do not set DATABASE_URL or PORT: docker-compose.yml sets them.)
+
+FOR VERCEL, OR NO DOCKER
+  DATABASE_URL=         PostgreSQL connection string. On Supabase use the transaction pooler (port 6543).
+
+OPTIONAL (default in brackets)
+  OPEN_SIGNUP=          true or false [true]  false = sign-up only with the club QR code
+  BATCH_YEARS=          2014-2019 [2014-2019] Ethiopian calendar, oldest-newest
+  TIMEZONE=             [Africa/Addis_Ababa]  used for daily streaks
+  ANSWER_LIMIT_SECONDS= [60]  seconds for full XP; later answers earn half. 0 = off
+  MIN_READ_SCALE=       [1]   multiplies the forced reading time. 0 = off
+
+5. START IT
+--------------------------------------------------------------
+Docker:
+  docker compose up -d --build
+  docker compose logs -f bot        (look for "Webhook mode: https://...")
+The bot creates its own database tables on start.
+
+Without Docker:
+  npm install
+  npm run db:migrate
+  npm start
+
+6. AFTER IT RUNS
+--------------------------------------------------------------
+  - In Telegram send /start to the bot, then /qr new to make the club QR code.
+  - Check:  https://YOUR-DOMAIN/health   must show {"ok":true}
+  - Update later:  git pull && docker compose up -d --build
+  - Back up the database regularly: sh scripts/backup.sh

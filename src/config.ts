@@ -18,7 +18,7 @@ const schema = z.object({
   PUBLIC_URL: z
     .string()
     .optional()
-    .transform((v) => (v ? v.replace(/\/+$/, '') : undefined)),
+    .transform((v) => (v?.trim() ? v.trim().replace(/\/+$/, '') : undefined)),
   // Sign-up without a QR code (someone just opens the bot). They are active at once, like QR sign-ups.
   OPEN_SIGNUP: z
     .enum(['true', 'false'])

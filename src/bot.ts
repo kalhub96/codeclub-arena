@@ -198,6 +198,13 @@ export function createBot() {
     await next();
   });
 
+  const openApp = (ctx: Ctx) =>
+    config.PUBLIC_URL
+      ? ctx.reply('Tap the button to open the game:', { reply_markup: new InlineKeyboard().webApp('🎮 Open app', `${config.PUBLIC_URL}/app`) })
+      : ctx.reply('The app is not set up yet (PUBLIC_URL is missing).');
+  bot.command('app', openApp);
+  bot.hears(MENU.app, openApp);
+
   const showHelp = (ctx: Ctx) => ctx.reply(HELP, { ...H, reply_markup: mainMenu });
   bot.command('help', showHelp);
   bot.hears(MENU.help, showHelp);

@@ -1,7 +1,7 @@
 import { Keyboard } from 'grammy';
-import { config } from './config.js';
 
 export const MENU = {
+  app: '🎮 Open app',
   context: '🎯 Choose context',
   next: '▶️ Next question',
   progress: '📊 Progress',
@@ -12,10 +12,11 @@ export const MENU = {
 } as const;
 
 /** Persistent button keyboard shown under the chat input. */
-const kb = new Keyboard();
-if (config.PUBLIC_URL) kb.webApp('🎮 Open app', `${config.PUBLIC_URL}/app`).row();
-
-export const mainMenu = kb
+// "Open app" is a plain text button on purpose: Telegram gives NO login data (initData) to Mini Apps opened from a
+// reply-keyboard button, so the app showed "Open this from Telegram". The bot answers it with an inline button instead.
+export const mainMenu = new Keyboard()
+  .text(MENU.app)
+  .row()
   .text(MENU.context)
   .text(MENU.next)
   .row()

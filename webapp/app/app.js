@@ -790,7 +790,7 @@ if (tg) {
 // ---------- boot ----------
 async function boot() {
   if (!tg || !tg.initData) {
-    S.gate = ['Open this from Telegram', 'This app only works inside the CodeClub Arena bot. Open the bot and tap Open app.'];
+    S.gate = ['Open this from Telegram', 'This app only works inside the CodeClub Arena bot. Tap the Play button next to the message box, or tap Open app in the bot and then the button it sends.'];
     return render();
   }
   render();
